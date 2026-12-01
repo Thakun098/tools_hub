@@ -15,6 +15,10 @@ def normalize_preferences(payload, models_info, existing=None):
         result["compute_mode"] = normalize_compute_mode(payload["compute_mode"])
     if "gpu_backend" in payload:
         result["gpu_backend"] = normalize_gpu_backend(payload["gpu_backend"])
+    if "gpu_auto_download" in payload:
+        if not isinstance(payload["gpu_auto_download"], bool):
+            raise ValueError("ค่าการดาวน์โหลด GPU runtime อัตโนมัติไม่ถูกต้อง")
+        result["gpu_auto_download"] = payload["gpu_auto_download"]
     if "gpu_prompt_dismissed" in payload:
         result["gpu_prompt_dismissed"] = bool(payload["gpu_prompt_dismissed"])
     if "model" in payload:

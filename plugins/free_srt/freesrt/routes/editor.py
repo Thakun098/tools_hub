@@ -8,6 +8,8 @@ import uuid
 
 from flask import jsonify, request, send_file, send_from_directory
 
+from . import json_object_body
+
 
 def register_editor_routes(app, services):
     """Register editor routes using the app module as a compatibility facade."""
@@ -90,7 +92,7 @@ def register_editor_routes(app, services):
         if request.method == "GET":
             return jsonify(entries=services.read_glossary())
         try:
-            entries = services.validate_glossary((request.json or {}).get("entries"))
+            entries = services.validate_glossary(json_object_body().get("entries"))
             services.save_glossary(entries)
             return jsonify(entries=entries, message="Glossary saved")
         except (ValueError, OSError) as error:
@@ -114,7 +116,9 @@ def register_editor_routes(app, services):
             except OSError as error:
                 return jsonify(error=str(error)), 500
         try:
-            content = (request.json or {}).get("content", "")
+            content = json_object_body().get("content", "")
+            if not isinstance(content, str):
+                raise ValueError("Subtitle content must be text")
             normalized = services.serialize_srt(services.parse_srt(content))
             if not os.path.exists(original_path):
                 with open(current_path, "r", encoding="utf-8-sig") as current_file:

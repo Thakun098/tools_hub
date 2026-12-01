@@ -1,2 +1,4 @@
-﻿-r requirements.txt
+-r requirements.txt
 pyinstaller>=6.0,<7
+hypothesis>=6,<7
+pytest

@@ -1,5 +1,6 @@
 """Allow-listed subtitle appearance values shared by preview and rendering."""
 
+import math
 import os
 import re
 
@@ -23,8 +24,8 @@ def normalize_subtitle_style(font_key, font_size, outline_width=2, background=Tr
         margin_v = round(float(margin_v), 2)
     except (TypeError, ValueError) as error:
         raise ValueError("ค่ารูปแบบคำบรรยายต้องเป็นตัวเลข") from error
-    if not 18 <= font_size <= 72:
-        raise ValueError("ขนาดตัวอักษรต้องอยู่ระหว่าง 18 ถึง 72")
+    if not (math.isfinite(font_size) and font_size > 0):
+        raise ValueError("ขนาดตัวอักษรต้องมากกว่า 0")
     if not 0 <= outline_width <= 6:
         raise ValueError("ความหนาเส้นขอบต้องอยู่ระหว่าง 0 ถึง 6")
     if not 0 <= shadow_depth <= 6:

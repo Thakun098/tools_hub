@@ -8,6 +8,8 @@ import uuid
 from flask import jsonify, render_template, request
 from werkzeug.exceptions import BadRequest, ClientDisconnected
 
+from . import json_object_body
+
 
 def register_transcription_routes(app, services):
     @app.route("/")
@@ -78,8 +80,11 @@ def register_transcription_routes(app, services):
 
     @app.route("/api/models/download", methods=["POST"])
     def start_model_download():
-        filename = (request.json or {}).get("filename")
-        if filename not in services.MODELS_INFO:
+        try:
+            filename = json_object_body().get("filename")
+        except ValueError as error:
+            return jsonify(error=str(error)), 400
+        if not isinstance(filename, str) or filename not in services.MODELS_INFO:
             return jsonify(error="Invalid model filename"), 400
         if os.path.exists(os.path.join(services.MODEL_FOLDER, filename)):
             return jsonify(message="Model already downloaded", status="downloaded")

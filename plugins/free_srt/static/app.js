@@ -59,6 +59,24 @@ function renderComputeStatus(data){
     button.textContent=info.download_status==='downloading'?'กำลังดาวน์โหลด '+info.download_progress+'%':'ดาวน์โหลด '+info.name+(info.download_size?' · '+info.download_size:'');
   }
 }
+function gpuAutoDownloadTarget(data,preferences){
+  if(!data||preferences.gpu_auto_download===false)return null;
+  const backend=data.recommended_backend,info=(data.backends||[]).find(item=>item.id===backend);
+  const vendors=new Set((data.hardware&&data.hardware.vendors)||[]);
+  if(!info||info.installed||!info.download_available||!(info.vendors||[]).some(vendor=>vendors.has(vendor)))return null;
+  return ['not_downloaded','failed','cancelled'].includes(info.download_status||'not_downloaded')?backend:null;
+}
+async function setGpuAutoDownload(enabled){
+  appState.preferences.gpu_auto_download=enabled;
+  try{await fetch('/api/preferences',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({gpu_auto_download:enabled})})}catch(error){console.error(error)}
+}
+async function autoDownloadGpuRuntime(){
+  const backend=gpuAutoDownloadTarget(appState.computeBackends,appState.preferences);
+  if(!backend)return;
+  $('compute-mode').value='gpu';$('gpu-backend').value='auto';updateComputeControls();
+  toast('กำลังดาวน์โหลด GPU runtime อัตโนมัติ (กดยกเลิกเพื่อปิดการดาวน์โหลดอัตโนมัติ)');
+  await downloadGpuRuntime(backend);
+}
 async function cancelGpuRuntime(backend){if(!backend)return;await fetch('/api/compute/backends/'+encodeURIComponent(backend)+'/cancel',{method:'POST'});await loadComputeBackends()}
 async function probeGpuRuntime(backend){
   if(!backend)return;
@@ -116,7 +134,7 @@ $('upload-zone').ondragleave=()=>$('upload-zone').classList.remove('dragover');
 $('upload-zone').ondrop=e=>{e.preventDefault();$('upload-zone').classList.remove('dragover');if(e.dataTransfer.files[0])selectFile(e.dataTransfer.files[0])};
 $("choose-local-file").onclick=async()=>{if(appState.busy)return;try{const response=await fetch("/api/local-selection",{method:"POST"});const data=await response.json();if(!response.ok)throw new Error(data.error||"เลือกไฟล์ไม่สำเร็จ");if(data.cancelled)return;appState.file=null;$("file-input").value="";appState.localSelection=data.selection_id;appState.editorName=data.name;$("file-info").innerHTML=`<div class="file-info"><div><strong>${escapeHtml(data.name)}</strong><div class="hint">${(data.size/1048576).toFixed(2)} MB · โปรแกรมจะไม่คัดลอกหรือลบไฟล์ต้นฉบับ</div></div><button id="remove-file" class="secondary">นำออก</button></div>`;$("remove-file").onclick=()=>{appState.localSelection=null;$("file-info").innerHTML="";$("local-preflight").hidden=true;setBusy(false)};showPreflight(data.preflight);setBusy(false)}catch(error){toast(error.message,"error")}};
 function showPreflight(data){const box=$("local-preflight"),seconds=Math.round(data.duration_seconds),hours=Math.floor(seconds/3600),minutes=Math.floor(seconds%3600/60),wav=(data.estimated_wav_bytes/1048576).toFixed(0),free=(data.recommended_free_bytes/1048576).toFixed(0);box.className="preflight";box.textContent=`ตรวจไฟล์แล้ว: ความยาว ${hours?`${hours} ชม. `:""}${minutes} นาที · จะสร้าง WAV ชั่วคราวประมาณ ${wav} MB · แนะนำพื้นที่ว่างอย่างน้อย ${free} MB · ไฟล์ต้นฉบับจะไม่ถูกแก้ไขหรือลบ`;box.hidden=false}
-$('model-select').onchange=()=>{setBusy(appState.busy);schedulePreferences()};$('compute-mode').onchange=()=>{updateComputeControls();schedulePreferences()};$('gpu-backend').onchange=()=>{updateComputeControls();schedulePreferences()};$('gpu-runtime-download').onclick=()=>handleGpuRuntimeAction($('gpu-runtime-download'));$('gpu-runtime-cancel').onclick=()=>cancelGpuRuntime($('gpu-runtime-cancel').dataset.backend);
+$('model-select').onchange=()=>{setBusy(appState.busy);schedulePreferences()};$('compute-mode').onchange=()=>{updateComputeControls();schedulePreferences()};$('gpu-backend').onchange=()=>{updateComputeControls();schedulePreferences()};$('gpu-runtime-download').onclick=()=>{if(appState.preferences.gpu_auto_download===false)setGpuAutoDownload(true);handleGpuRuntimeAction($('gpu-runtime-download'))};$('gpu-runtime-cancel').onclick=async()=>{await cancelGpuRuntime($('gpu-runtime-cancel').dataset.backend);await setGpuAutoDownload(false)};
 $('language').onchange=schedulePreferences;
 $('threads').onchange=schedulePreferences;
 
@@ -178,7 +196,7 @@ async function loadVideoOptions(){
   $('subtitle-margin').value=saved.margin_v??defaults.margin_v??48;
   applySubtitleStyle();
 }
-function currentSubtitleStyle(){return{font:$('subtitle-font').value,font_size:Math.min(72,Math.max(18,Number($('subtitle-font-size').value)||36)),outline_width:Math.min(6,Math.max(0,Number($('subtitle-outline').value)||0)),background:$('subtitle-background').checked,shadow_depth:Math.min(6,Math.max(0,Number($('subtitle-shadow').value)||0)),position:$('subtitle-position').value,margin_v:Math.min(240,Math.max(0,Number($('subtitle-margin').value)||0))}}
+function currentSubtitleStyle(){return{font:$('subtitle-font').value,font_size:(v=>Number.isFinite(v)&&v>0?v:36)(Number($('subtitle-font-size').value)),outline_width:Math.min(6,Math.max(0,Number($('subtitle-outline').value)||0)),background:$('subtitle-background').checked,shadow_depth:Math.min(6,Math.max(0,Number($('subtitle-shadow').value)||0)),position:$('subtitle-position').value,margin_v:Math.min(240,Math.max(0,Number($('subtitle-margin').value)||0))}}
 function subtitleVideoGeometry(){
   const media=$('media-player'),stage=document.querySelector('.media-stage');
   if(!media||media.tagName!=='VIDEO'||!stage)return null;
@@ -306,7 +324,7 @@ window.addEventListener('beforeunload',event=>{if(appState.dirty){event.preventD
 
 $('restore-backup').onclick=restoreEditorBackup;
 $('discard-backup').onclick=discardEditorBackup;
-async function initialize(){await loadPreferences();await Promise.all([loadModels(),loadComputeBackends(),loadGlossary(),checkEditorBackup()]);setInterval(loadModels,2000)}
+async function initialize(){await loadPreferences();await Promise.all([loadModels(),loadComputeBackends(),loadGlossary(),checkEditorBackup()]);autoDownloadGpuRuntime();setInterval(loadModels,2000)}
 initialize();
 
 

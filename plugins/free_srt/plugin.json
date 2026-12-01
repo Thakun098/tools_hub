@@ -3,7 +3,7 @@
   "name": "FreeSRT",
   "description": "ถอดเสียงและแก้ไข subtitle ด้วย Whisper.cpp",
   "icon": "🎬",
-  "version": "4.0.0",
+  "version": "4.2.0",
   "adapter_version": "1.0.0",
   "url_prefix": "/srt",
   "entry_point": "__init__:register",
