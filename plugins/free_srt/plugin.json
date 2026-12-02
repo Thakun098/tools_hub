@@ -22,6 +22,7 @@
       "static/**/*",
       "freesrt/**/*.py",
       "toolshub_free_srt/**/*.py",
+      "vendor/**/*",
       "bin/Release/whisper-cli.exe",
       "bin/Release/whisper.dll",
       "bin/Release/ggml.dll",

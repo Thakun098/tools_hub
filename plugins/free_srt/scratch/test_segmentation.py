@@ -103,6 +103,60 @@ class SegmentationTestCase(unittest.TestCase):
         result = segment_cues([{"start_ms": 0, "end_ms": 2_000, "text": source}], language="en")
         self.assertTrue(any(issue["code"] == "READING_SPEED_UNRESOLVED" for issue in result.issues))
 
+    def test_wrap_balances_lines_instead_of_filling_the_first(self):
+        self.assertEqual(wrap_text("Did you remember to drink some water?"), "Did you remember to\ndrink some water?")
+        self.assertEqual(
+            wrap_text("You don't have to solve everything today"),
+            "You don't have to\nsolve everything today",
+        )
+
+    def test_intra_word_hyphen_is_not_a_break(self):
+        self.assertEqual(
+            wrap_text("ต่อมาใส่ e-mail ที่ใช้งานประจำและเถอะราสับที่ติดต่อได้"),
+            "ต่อมาใส่ e-mail\nที่ใช้งานประจำและเถอะราสับที่ติดต่อได้",
+        )
+
+    def test_spaced_cue_splits_at_spaces_rather_than_inside_a_word(self):
+        source = "อืม ไม่เข้าใจเหมือนกัน โอเค เปลี่ยนเรื่องดีกว่า ช่วงนี้ฉันเรียนรู้คำใหม่เยอะเลย"
+        result = segment_cues([{"start_ms": 0, "end_ms": 6_000, "text": source}], language="th")
+        self.assertEqual(len(result.cues), 2)
+        self.assertEqual([word for cue in result.cues for word in cue["text"].split()], source.split())
+        self.assertTrue(all(len(grapheme_units(line)) <= 35 for cue in result.cues for line in cue["text"].splitlines()))
+        self.assertEqual((result.cues[0]["start_ms"], result.cues[-1]["end_ms"]), (0, 6_000))
+        self.assertEqual(result.cues[0]["end_ms"], result.cues[1]["start_ms"])
+
+    def test_forced_thai_cut_never_orphans_a_following_or_leading_vowel(self):
+        thai_following = set("ะาๅๆฯ")
+        thai_leading = set("เแโใไ")
+        source = "สุดท้ายตั้งรัธผ่านและกรอกยันยันอีกครั้งให้เหมือนกัน"
+        lines = wrap_text(source).splitlines()
+        self.assertEqual(len(lines), 2)
+        self.assertNotIn(lines[1][0], thai_following)
+        self.assertNotIn(lines[0][-1], thai_leading)
+        self.assertGreater(len(grapheme_units(lines[1])), 5)
+
+    def test_thai_without_spaces_wraps_at_a_dictionary_word_boundary(self):
+        self.assertEqual(
+            wrap_text("สุดท้ายตั้งรัธผ่านและกรอกยันยันอีกครั้งให้เหมือนกัน"),
+            "สุดท้ายตั้งรัธผ่านและกรอก\nยันยันอีกครั้งให้เหมือนกัน",
+        )
+        self.assertEqual(
+            wrap_text("วันนี้เราจะมาสอนวิธีสมัครเป็นผู้สอนในอาคารมอสแบบละเอียดทุกขั้นตอนค่ะ"),
+            "วันนี้เราจะมาสอนวิธีสมัครเป็นผู้สอนใน\nอาคารมอสแบบละเอียดทุกขั้นตอนค่ะ",
+        )
+
+    def test_long_thai_without_spaces_splits_cues_between_words(self):
+        source = "ฉันชอบกินข้าวผัดกับไข่เจียวทุกวัน" * 4
+        result = segment_cues([{"start_ms": 0, "end_ms": 9_000, "text": source}], language="th")
+        self.assertGreater(len(result.cues), 1)
+        self.assertEqual("".join(cue["text"].replace("\n", "") for cue in result.cues), source)
+        pieces = [line for cue in result.cues for line in cue["text"].splitlines()]
+        self.assertTrue(all(line.startswith(("ฉัน", "ชอบ", "กิน", "ข้าว", "ผัด", "กับ", "ไข่", "เจียว", "ทุก", "วัน")) for line in pieces))
+
+    def test_latin_word_is_not_cut_when_a_script_change_is_available(self):
+        lines = wrap_text("รับบจัสแดงหน้างในยอบายการคุณครองของบุ่นส่วนบุคคนหรือPrivacyPolicyขึ้นมา").splitlines()
+        self.assertTrue(all("Privac" not in line or "Privacy" in line for line in lines))
+
     def test_thai_sara_am_is_one_display_grapheme(self):
         self.assertEqual(grapheme_units("\u0e01\u0e33"), ["\u0e01\u0e33"])
         self.assertEqual(display_length("\u0e01\u0e33"), 1)

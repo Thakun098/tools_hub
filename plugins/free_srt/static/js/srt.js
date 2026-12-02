@@ -44,17 +44,27 @@ export function displayLength(text) {
   return displayUnits(String(text || '').replace(/\s/g, '')).length;
 }
 
+function wordEndOffsets(text) {
+  if (!globalThis.Intl?.Segmenter) return new Set();
+  const segments = new Intl.Segmenter('th', {granularity: 'word'}).segment(text);
+  return new Set([...segments].map(item => item.index + item.segment.length));
+}
+
 export function splitCueText(text, targetRatio = 0.5) {
   const source = String(text || '').replace(/\r\n/g, '\n').trim();
   const units = displayUnits(source);
   if (units.length < 2) return null;
   const ratio = Number.isFinite(targetRatio) ? Math.min(1, Math.max(0, targetRatio)) : 0.5;
   const target = Math.min(units.length - 1, Math.max(1, Math.round(units.length * ratio)));
-  const punctuation = /[.!?\u3002\uFF01\uFF1F\u2026\uFF0C,;:\uFF1B\uFF1A\u3001\u2014-]/;
+  const punctuation = /[.!?\u3002\uFF01\uFF1F\u2026\uFF0C,;:\uFF1B\uFF1A\u3001\u2014\u2013]/;
   const candidates = units.map((_, index) => index + 1).filter(index => index < units.length);
   const nearbyRadius = Math.max(1, Math.floor(units.length / 4));
   const nearby = candidates.filter(index => Math.abs(index - target) <= nearbyRadius);
-  const natural = nearby.filter(index => /\s/.test(units[index - 1]) || punctuation.test(units[index - 1]));
+  const wordEnds = wordEndOffsets(source);
+  const offsets = units.reduce((acc, unit) => [...acc, acc[acc.length - 1] + unit.length], [0]);
+  const natural = nearby.filter(index => (
+    /\s/.test(units[index - 1]) || punctuation.test(units[index - 1]) || wordEnds.has(offsets[index])
+  ));
   const pool = natural.length ? natural : nearby;
   const boundary = pool.reduce((best, index) => (
     Math.abs(index - target) < Math.abs(best - target) ? index : best

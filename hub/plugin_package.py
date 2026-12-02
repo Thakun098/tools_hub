@@ -77,7 +77,7 @@ def _collect_sources(plugin_dir, includes, external_files, environ):
         pattern = _safe_relative(raw_pattern, "distribution include pattern").as_posix()
         matches = []
         for candidate in plugin_dir.glob(pattern):
-            if candidate.is_file():
+            if candidate.is_file() and "__pycache__" not in candidate.parts and candidate.suffix != ".pyc":
                 candidate = _path_under(plugin_dir, candidate)
                 relative = candidate.relative_to(plugin_dir).as_posix()
                 matches.append((relative, candidate))

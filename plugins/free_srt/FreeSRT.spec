@@ -23,11 +23,12 @@ media_binaries = [(ffmpeg_source, "bin"), (ffprobe_source, "bin")]
 datas = [
     (str(ROOT / "templates"), "templates"),
     (str(ROOT / "static"), "static"),
+    (str(ROOT / "vendor" / "pythainlp_newmm" / "words_th.txt"), "pythainlp_newmm"),
 ]
 
 a = Analysis(
     [str(ROOT / "launcher.py")],
-    pathex=[str(ROOT)],
+    pathex=[str(ROOT), str(ROOT / "vendor")],
     binaries=release_binaries + media_binaries,
     datas=datas,
     hiddenimports=["flask", "requests"],

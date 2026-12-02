@@ -111,6 +111,25 @@ class PluginPackageTest(unittest.TestCase):
             with self.assertRaisesRegex(PluginPackageError, "outside the plugin directory"):
                 build_plugin_archive(plugin_dir, plugin_dir / "dist", environ={})
 
+    def test_recursive_include_skips_bytecode_caches(self):
+        with tempfile.TemporaryDirectory() as root:
+            plugin_dir = self._write_plugin(root, includes=["plugin.json", "__init__.py", "toolshub_demo/**/*"])
+            cache_dir = plugin_dir / "toolshub_demo" / "__pycache__"
+            cache_dir.mkdir()
+            (cache_dir / "__init__.cpython-311.pyc").write_bytes(b"\0")
+            (plugin_dir / "toolshub_demo" / "words.txt").write_text("data", encoding="utf-8")
+            archive_path = build_plugin_archive(plugin_dir, Path(root, "dist"), environ={})
+            with zipfile.ZipFile(archive_path) as archive:
+                self.assertEqual(
+                    archive.namelist(),
+                    [
+                        "demo/__init__.py",
+                        "demo/plugin.json",
+                        "demo/toolshub_demo/__init__.py",
+                        "demo/toolshub_demo/words.txt",
+                    ],
+                )
+
     def test_free_srt_is_external_and_has_distribution_metadata(self):
         project_root = Path(__file__).resolve().parents[2]
         manifest = json.loads(

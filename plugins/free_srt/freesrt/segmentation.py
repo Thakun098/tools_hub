@@ -11,9 +11,16 @@ import math
 import re
 import unicodedata
 
+from .thai_words import word_end_offsets
+
 
 SENTENCE_PUNCTUATION = frozenset(".!?。！？…")
-PHRASE_PUNCTUATION = frozenset(",;:，；：、—–-…")
+PHRASE_PUNCTUATION = frozenset(",;:，；：、—–…")
+# Thai is written without spaces, so a forced cut must at least keep these vowels
+# attached to their consonant: following vowels never start a line, leading vowels
+# never end one.
+_THAI_FOLLOWING_VOWELS = frozenset("ะาๅๆฯ")
+_THAI_LEADING_VOWELS = frozenset("เแโใไ")
 _VARIATION_SELECTORS = frozenset(chr(value) for value in range(0xFE00, 0xFE10))
 _EMOJI_MODIFIERS = frozenset(chr(value) for value in range(0x1F3FB, 0x1F400))
 _SPACING_MARKS = frozenset("\u0e33\u0eb3")
@@ -101,7 +108,31 @@ def _boundary_score(units: list[str], index: int) -> int:
         return 5
     if previous.isspace():
         return 4
+    if index == len(units):
+        return 1
+    following = units[index]
+    if following[0] in _THAI_FOLLOWING_VOWELS or previous[-1] in _THAI_LEADING_VOWELS:
+        return 0
+    previous_script, following_script = _script(previous[-1]), _script(following[0])
+    if previous_script == following_script == "latin":
+        return 0
+    if previous_script != following_script and "other" not in (previous_script, following_script):
+        return 3
+    if previous_script == following_script == "thai" and _is_thai_word_end(units, index):
+        return 2
     return 1
+
+
+def _is_thai_word_end(units: list[str], index: int) -> bool:
+    return len("".join(units[:index])) in word_end_offsets("".join(units))
+
+
+def _script(char: str) -> str:
+    if "฀" <= char <= "๿":
+        return "thai"
+    if char.isascii() and char.isalnum():
+        return "latin"
+    return "other"
 
 
 def _choose_boundary(units: list[str], start: int, end: int, target: int) -> int:
@@ -133,6 +164,87 @@ def _trim_range(units: list[str], start: int, end: int) -> tuple[int, int]:
     return start, end
 
 
+def _side_lengths(units: list[str], index: int) -> tuple[int, int]:
+    left_start, left_end = _trim_range(units, 0, index)
+    right_start, right_end = _trim_range(units, index, len(units))
+    return left_end - left_start, right_end - right_start
+
+
+def _imbalance(units: list[str], index: int) -> int:
+    left, right = _side_lengths(units, index)
+    return abs(left - right)
+
+
+_WORD_BOUNDARY = 2
+_PHRASE_BOUNDARY = 3
+
+
+def _natural_boundaries(units: list[str], min_score: int = _WORD_BOUNDARY) -> list[int]:
+    return [
+        index for index in range(1, len(units))
+        if _boundary_score(units, index) >= min_score and all(_side_lengths(units, index))
+    ]
+
+
+def _wraps_naturally(units: list[str], config: SegmentationConfig, min_score: int) -> bool:
+    if len(units) <= config.max_line_chars:
+        return True
+    return any(
+        max(_side_lengths(units, index)) <= config.max_line_chars
+        for index in _natural_boundaries(units, min_score)
+    )
+
+
+def _fits_two_lines(units: list[str], config: SegmentationConfig, cue_limit: int) -> bool:
+    if len(units) <= min(config.max_line_chars, cue_limit):
+        return True
+    return any(
+        max(sides) <= config.max_line_chars and sum(sides) <= cue_limit
+        for sides in (_side_lengths(units, index) for index in range(1, len(units)))
+    )
+
+
+def _next_split(units: list[str], config: SegmentationConfig, cue_limit: int, may_split_naturally: bool) -> int | None:
+    """Return where a fragment must or should be split into two cues, if anywhere.
+
+    Over the hard cue limit it must split, at a natural boundary when one exists.
+    Otherwise it splits only when its two-line wrap would have to break inside a
+    phrase and a phrase boundary (space, punctuation, script change) avoids that.
+    """
+
+    if not _fits_two_lines(units, config, cue_limit):
+        candidates = _natural_boundaries(units) or [
+            index for index in range(1, len(units)) if all(_side_lengths(units, index))
+        ]
+        return max(
+            candidates,
+            key=lambda index: (min(_boundary_score(units, index), 1), -_imbalance(units, index)),
+            default=None,
+        )
+    if may_split_naturally and not _wraps_naturally(units, config, _PHRASE_BOUNDARY):
+        return min(
+            _natural_boundaries(units, _PHRASE_BOUNDARY),
+            key=lambda index: _imbalance(units, index),
+            default=None,
+        )
+    return None
+
+
+def _refine_fragments(fragments: list[str], config: SegmentationConfig, cue_limit: int, max_count: int) -> list[str]:
+    pending = [grapheme_units(fragment) for fragment in fragments]
+    index = 0
+    while index < len(pending):
+        units = pending[index]
+        split = _next_split(units, config, cue_limit, len(pending) < max_count)
+        if split is None:
+            index += 1
+            continue
+        left_start, left_end = _trim_range(units, 0, split)
+        right_start, right_end = _trim_range(units, split, len(units))
+        pending[index:index + 1] = [units[left_start:left_end], units[right_start:right_end]]
+    return ["".join(units) for units in pending]
+
+
 def wrap_text(text: str, config: SegmentationConfig | None = None) -> str:
     """Wrap one cue to at most two display-length lines."""
 
@@ -159,7 +271,7 @@ def wrap_text(text: str, config: SegmentationConfig | None = None) -> str:
         ):
             valid_boundaries.append(candidate)
     boundary = (
-        max(valid_boundaries, key=lambda index: (_boundary_score(units, index), -abs(index - first_limit), index))
+        max(valid_boundaries, key=lambda index: (_boundary_score(units, index), -_imbalance(units, index), index))
         if valid_boundaries
         else _choose_boundary(units, 0, first_limit, first_limit)
     )
@@ -180,32 +292,6 @@ def wrap_text(text: str, config: SegmentationConfig | None = None) -> str:
         left = "".join(units[left_start:left_end])
         right = "".join(units[right_start:right_end])
     return f"{left}\n{right}" if left and right else normalized
-
-
-def _split_ranges(units: list[str], max_units: int) -> list[tuple[int, int]]:
-    """Split units into non-empty ranges without exceeding the visual limit."""
-
-    ranges: list[tuple[int, int]] = []
-    start = 0
-    while start < len(units):
-        limit = start
-        for index in range(start, len(units)):
-            if index - start >= max_units:
-                break
-            limit = index + 1
-        if limit >= len(units):
-            end = len(units)
-        else:
-            end = _choose_boundary(units, start, max(start + 1, limit), limit)
-            if end <= start:
-                end = limit
-        range_start, range_end = _trim_range(units, start, end)
-        if range_start < range_end:
-            ranges.append((range_start, range_end))
-        start = end
-        while start < len(units) and units[start].isspace():
-            start += 1
-    return ranges
 
 
 def _balanced_ranges(units: list[str], count: int) -> list[tuple[int, int]]:
@@ -323,17 +409,6 @@ def segment_cue(cue: dict, config: SegmentationConfig | None = None, cue_index: 
         issues.append(_issue("SEGMENTATION_UNRESOLVED", cue_index, "Not enough text units for every requested fragment"))
         requested = non_space_units
 
-    if requested == 1:
-        wrapped = wrap_text(text, config)
-        lines = wrapped.splitlines()
-        if (
-            len(lines) > config.max_lines
-            or any(len(grapheme_units(line)) > config.max_line_chars for line in lines)
-            or len(units) > cue_visual_limit
-        ):
-            issues.append(_issue("SEGMENTATION_UNRESOLVED", cue_index, "Cue remains longer than the hard character limit"))
-        return [{"start_ms": start_ms, "end_ms": end_ms, "text": wrapped}], issues
-
     ranges = _balanced_ranges(units, requested)
     if len(ranges) < requested:
         issues.append(_issue("SEGMENTATION_UNRESOLVED", cue_index, "Could not find non-empty grapheme boundaries"))
@@ -344,14 +419,20 @@ def segment_cue(cue: dict, config: SegmentationConfig | None = None, cue_index: 
     if "".join("".join(fragments).split()) != "".join(text.split()):
         issues.append(_issue("SEGMENTATION_TEXT_MISMATCH", cue_index, "Fragment text did not conserve the source text"))
 
-    # A balanced duration split may leave a fragment over the hard character cap.
-    # Apply a deterministic hard-cap pass and record the issue if it still cannot
-    # satisfy every timing constraint.
-    expanded: list[str] = []
-    for fragment in fragments:
-        fragment_units = grapheme_units(fragment)
-        expanded.extend("".join(fragment_units[left:right]).strip() for left, right in _split_ranges(fragment_units, cue_visual_limit))
-    fragments = [fragment for fragment in expanded if fragment]
+    max_count = max(len(fragments), duration_ms // max(1, config.min_duration_ms))
+    fragments = _refine_fragments(fragments, config, cue_visual_limit, max_count)
+
+    if len(fragments) == 1:
+        wrapped = wrap_text(text, config)
+        lines = wrapped.splitlines()
+        if (
+            len(lines) > config.max_lines
+            or any(len(grapheme_units(line)) > config.max_line_chars for line in lines)
+            or len(units) > cue_visual_limit
+        ):
+            issues.append(_issue("SEGMENTATION_UNRESOLVED", cue_index, "Cue remains longer than the hard character limit"))
+        return [{"start_ms": start_ms, "end_ms": end_ms, "text": wrapped}], issues
+
     if duration_ms < len(fragments) * config.min_duration_ms:
         issues.append(_issue("MIN_DURATION_UNRESOLVED", cue_index, "Fragments cannot all reach the minimum duration"))
     lengths = [max(1, display_length(fragment)) for fragment in fragments]

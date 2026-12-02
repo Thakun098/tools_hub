@@ -28,3 +28,12 @@ test('display units keep Thai spacing marks attached', () => {
   assert.equal(displayLength(saraAm), 1);
   assert.equal(displayUnits(saraAm).length, 1);
 });
+
+test('manual split breaks Thai between dictionary words and keeps hyphenated words whole', () => {
+  assert.deepEqual(
+    splitCueText('สุดท้ายตั้งรัธผ่านและกรอกยันยันอีกครั้งให้เหมือนกัน'),
+    {left: 'สุดท้ายตั้งรัธผ่านและกรอก', right: 'ยันยันอีกครั้งให้เหมือนกัน', ratio: 19 / 37},
+  );
+  const hyphen = splitCueText('ต่อมาใส่ e-mail ที่ใช้งานประจำ');
+  assert.equal(hyphen.left, 'ต่อมาใส่ e-mail');
+});

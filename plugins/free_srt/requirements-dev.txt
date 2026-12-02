@@ -2,3 +2,5 @@
 pyinstaller>=6.0,<7
 hypothesis>=6,<7
 pytest
+# Source for vendor/ (scripts/vendor_pythainlp.py); runtime imports the vendored copy.
+pythainlp==5.4.0
