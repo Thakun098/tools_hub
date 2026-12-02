@@ -7,7 +7,7 @@
   <link rel="icon" type="image/png" href="static/free-srt-great.png">
   <link rel="stylesheet" href="static/styles.css">
 </head>
-<body>
+<body data-view="setup">
 <header class="app-bar">
   <div class="brand-block">
     <img class="brand-logo" src="static/free-srt-great.png" alt=""><div class="brand" aria-label="Free SRT">Free <span>SRT</span></div>
@@ -15,14 +15,13 @@
     <div class="page-title">ตรวจและแก้คำบรรยาย</div>
   </div>
   <div class="app-actions">
-    <a class="hub-back-link top-action" href="/">กลับ Tools Hub</a>
-    <div class="save-state header-save-state"><span id="save-indicator" class="dot saved"></span><span id="save-label">บันทึกแล้ว</span></div>
+    <a class="hub-back-link top-action" href="/"><span aria-hidden="true">←</span> Tools Hub</a>
+    <div class="save-state header-save-state editor-only"><span id="save-indicator" class="dot saved"></span><span id="save-label">บันทึกแล้ว</span></div>
     <button id="theme-toggle" class="theme-toggle" type="button" aria-label="เปลี่ยนธีม" title="เปลี่ยนธีม"><span class="theme-icon" aria-hidden="true">☾</span><span class="theme-label">โหมดมืด</span></button>
-    <button id="header-open-file" class="top-action" type="button"><span aria-hidden="true">▱</span> เปิดไฟล์</button>
-    <button id="header-save" class="top-action" type="button" disabled><span aria-hidden="true">▣</span> บันทึก</button>
-    <button id="header-download-srt" class="top-action" type="button" disabled><span aria-hidden="true">↥</span> ส่งออก SRT</button>
-    <button id="header-download-txt" class="top-action" type="button" disabled><span aria-hidden="true">↥</span> ส่งออก TXT</button>
-    <button id="header-render" class="top-action primary-action" type="button" disabled><span aria-hidden="true">▤</span> สร้างวิดีโอพร้อมซับ</button>
+    <button id="header-open-file" class="top-action editor-only" type="button"><span aria-hidden="true">▱</span> เปิดไฟล์ใหม่</button>
+    <button id="header-save" class="top-action editor-only" type="button" disabled><span aria-hidden="true">▣</span> บันทึก</button>
+    <div class="export-group editor-only" role="group" aria-label="ส่งออกคำบรรยาย"><span class="export-label">ส่งออก</span><button id="header-download-srt" class="top-action" type="button" disabled>SRT</button><button id="header-download-txt" class="top-action" type="button" disabled>TXT</button></div>
+    <button id="header-render" class="top-action primary-action editor-only" type="button" disabled><span aria-hidden="true">▤</span> สร้างวิดีโอพร้อมซับ</button>
   </div>
 </header>
 
@@ -38,29 +37,35 @@
     <div class="recovery-actions"><button id="discard-backup" class="secondary">ไม่ใช้ข้อมูลสำรอง</button><button id="restore-backup">กู้คืนคำบรรยาย</button></div>
   </section>
 
-  <section class="card" id="models-section">
-    <div class="card-title"><span>1. เลือกโมเดล Whisper</span><span class="badge">ทำงานในเครื่อง</span></div>
+  <details class="card models-card" id="models-section">
+    <summary class="card-title"><span>1. โมเดล Whisper <span id="models-summary" class="models-summary"></span></span><span class="badge">ทำงานในเครื่อง</span></summary>
     <p class="hint">โมเดลใหญ่ขึ้นมักแม่นยำกว่า แต่ใช้เวลาและ RAM มากขึ้น สมุดคำศัพท์จะช่วยให้ระบบรู้จักชื่อเฉพาะในงานถัดไป</p>
     <div id="model-list" class="model-list"><div class="hint">กำลังอ่านข้อมูลโมเดล...</div></div>
-  </section>
+  </details>
 
   <section class="card" id="transcribe-section">
     <div class="card-title"><span>2. เลือกไฟล์และถอดเสียง</span><span id="job-status" class="badge">พร้อมใช้งาน</span></div>
-    <div class="local-picker"><div><strong>ไฟล์ขนาดใหญ่? เลือกจากเครื่องโดยตรง</strong><div class="hint">แนะนำสำหรับไฟล์หลาย GB: โปรแกรมจะอ่านไฟล์ต้นฉบับโดยตรงและไม่คัดลอกเข้า uploads/</div></div><button id="choose-local-file" class="success">เลือกไฟล์จากเครื่อง</button></div>
-    <div id="local-preflight" class="preflight" hidden></div>
     <div id="upload-zone" class="upload-zone">
-      <div class="upload-icon">↑</div><div class="upload-text">อัปโหลดไฟล์ หรือ ลากไฟล์มาวาง</div>
-      <div class="hint">เหมาะสำหรับไฟล์ขนาดเล็กและโหมด server: ระบบจะคัดลอกไฟล์เข้าโปรแกรมก่อนเริ่มงาน</div>
+      <div class="upload-icon" aria-hidden="true">↑</div>
+      <button id="choose-local-file" class="upload-primary" type="button">เลือกไฟล์เสียงหรือวิดีโอ</button>
+      <div class="hint">หรือลากไฟล์มาวางตรงนี้ · ไฟล์ที่เลือกจะถูกอ่านจากที่เดิม ไม่คัดลอก (เหมาะกับไฟล์หลาย GB)</div>
+      <button id="browser-upload" class="link-button" type="button">อัปโหลดผ่าน browser แทน (คัดลอกไฟล์เข้าโปรแกรม)</button>
       <input id="file-input" type="file" accept="audio/*,video/*">
     </div>
+    <div id="local-preflight" class="preflight" hidden></div>
     <div id="file-info"></div>
     <div class="settings">
       <div><label for="model-select">โมเดล</label><select id="model-select"></select></div>
       <div><label for="language">ภาษาในไฟล์</label><select id="language"><option value="auto">ตรวจจับอัตโนมัติ</option><option value="th">ภาษาไทย</option><option value="en">English</option><option value="ja">日本語</option><option value="zh">中文</option><option value="ko">한국어</option></select></div>
-      <div><label for="threads">CPU Threads</label><input id="threads" type="number" min="1" max="64" placeholder="อัตโนมัติ"></div>
-      <div><label for="compute-mode">วิธีประมวลผล</label><select id="compute-mode"><option value="cpu">CPU เท่านั้น</option><option value="gpu">เร่งด้วย GPU</option></select></div>
-      <div id="gpu-backend-wrap" hidden><label for="gpu-backend">GPU Backend</label><select id="gpu-backend"><option value="auto">อัตโนมัติ</option><option value="cuda">NVIDIA CUDA</option><option value="vulkan">Vulkan</option></select></div>
     </div>
+    <details class="advanced-settings">
+      <summary>ตั้งค่าขั้นสูง <span id="compute-summary" class="hint"></span></summary>
+      <div class="settings advanced-grid">
+        <div><label for="compute-mode">วิธีประมวลผล</label><select id="compute-mode"><option value="cpu">CPU เท่านั้น</option><option value="gpu">เร่งด้วย GPU</option></select></div>
+        <div id="gpu-backend-wrap" hidden><label for="gpu-backend">GPU Backend</label><select id="gpu-backend"><option value="auto">อัตโนมัติ</option><option value="cuda">NVIDIA CUDA</option><option value="vulkan">Vulkan</option></select></div>
+        <div><label for="threads">CPU Threads</label><input id="threads" type="number" min="1" max="64" placeholder="อัตโนมัติ"></div>
+      </div>
+    </details>
     <div id="gpu-runtime-panel" class="preflight" hidden><strong id="gpu-runtime-title">GPU acceleration</strong><span id="gpu-runtime-message" class="hint"></span><button id="gpu-runtime-download" class="secondary" type="button" hidden>ดาวน์โหลดส่วนเสริม GPU</button><button id="gpu-runtime-cancel" class="danger" type="button" hidden>ยกเลิกการดาวน์โหลด</button></div>
     <div class="center-actions"><button id="start-btn" disabled>เริ่มถอดเสียง</button><button id="open-glossary-top" class="secondary">เปิดสมุดคำศัพท์</button></div>
     <div id="progress-container" class="terminal" hidden>
@@ -128,7 +133,7 @@
     </div>
 
     <section id="render-panel" class="render-panel">
-      <div class="render-heading"><div><h3>ผลการเรนเดอร์</h3><p class="hint">สร้างไฟล์ MP4 ที่ฝังคำบรรยายล่าสุดลงในวิดีโอ</p></div><button id="start-render" class="success">สร้างวิดีโอพร้อมซับ</button></div>
+      <div class="render-heading"><div><h3>ผลการเรนเดอร์</h3><p class="hint">กด “สร้างวิดีโอพร้อมซับ” ด้านบนเพื่อสร้างไฟล์ MP4 ที่ฝังคำบรรยายล่าสุดลงในวิดีโอ</p></div></div>
       <div id="render-progress" class="terminal" hidden>
         <div class="progress-header"><strong id="render-status">กำลังเตรียมวิดีโอ...</strong><span id="render-percent">0%</span></div>
         <div class="progress"><div id="render-progress-bar" style="width:0"></div></div>

@@ -28,5 +28,6 @@ export const appState = {
   preferenceTimer: null,
   backupTimer: null,
   editorName: null,
+  modelsPanelInitialized: false,
 };
 
