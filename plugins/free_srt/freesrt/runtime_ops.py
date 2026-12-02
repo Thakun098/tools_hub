@@ -24,8 +24,7 @@ def run_cancellable_probe(runtime, command, executable, cwd, timeout, job=None, 
         return subprocess.run(command, timeout=timeout, check=False, **kwargs)
     check_cancelled(job)
     process = subprocess.Popen(command, **kwargs, **process_options())
-    with runtime.state_lock:
-        job["_process"] = process
+    runtime.jobs.set_process(job, process)
     deadline = time.monotonic() + timeout
     try:
         while True:
@@ -41,9 +40,7 @@ def run_cancellable_probe(runtime, command, executable, cwd, timeout, job=None, 
         terminate_process_tree(process)
         raise
     finally:
-        with runtime.state_lock:
-            if job.get("_process") is process:
-                job["_process"] = None
+        runtime.jobs.clear_process(job, process)
 
 
 def runtime_preflight(runtime, whisper_exe=None, job=None):

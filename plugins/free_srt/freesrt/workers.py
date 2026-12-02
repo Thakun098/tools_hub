@@ -12,7 +12,7 @@ import requests
 import subprocess
 from .jobs import JobCancelled, check_cancelled
 from .processes import process_options, runtime_environment, set_active_process, terminate_process_tree
-from .diagnostics import append_public_log, redact_diagnostic
+from .diagnostics import redact_diagnostic
 from .files import safe_remove
 from .subtitles import parse_srt, serialize_srt, write_srt_atomic
 from .runtime_policy import extract_runtime_archive
@@ -21,17 +21,30 @@ from .capacity import RenderCapacityError, ensure_render_capacity, ensure_render
 from .subtitle_style import build_subtitle_filter
 
 
+DOWNLOAD_CANCELLED = {"status": "cancelled", "progress": 0, "error": None}
+TRANSCRIPTION_CANCELLED = {"status": "cancelled", "error": None, "srt_filename": None}
+RENDER_CANCELLED = {"status": "cancelled", "error": None, "video_filename": None}
+TRANSCRIPTION_CANCEL_LOG = "ยกเลิกงานและลบไฟล์ชั่วคราวแล้ว"
+RENDER_CANCEL_LOG = "ยกเลิกการสร้างวิดีโอและลบไฟล์ชั่วคราวแล้ว"
+
+
+def cpu_fallback(reason):
+    return {
+        "_compute_backend": "cpu", "compute_backend": "cpu",
+        "used_cpu_fallback": True, "fallback_reason": reason,
+    }
+
+
 def download_model_worker(runtime, filename):
-    job = runtime.downloads[filename]
+    jobs = runtime.jobs
+    job = jobs.job("download", filename)
     destination = os.path.join(runtime.MODEL_FOLDER, filename)
     temporary = destination + ".tmp"
     response = None
     try:
         response = requests.get(runtime.MODELS_INFO[filename]["url"], stream=True, timeout=(10, 30))
         response.raise_for_status()
-        with runtime.state_lock:
-            job["_response"] = response
-            job["total_bytes"] = int(response.headers.get("content-length", 0))
+        jobs.update(job, _response=response, total_bytes=int(response.headers.get("content-length", 0)))
         downloaded = 0
         with open(temporary, "wb") as model_file:
             for chunk in response.iter_content(chunk_size=1024 * 1024):
@@ -39,30 +52,18 @@ def download_model_worker(runtime, filename):
                 if chunk:
                     model_file.write(chunk)
                     downloaded += len(chunk)
-                    with runtime.state_lock:
-                        job["bytes_downloaded"] = downloaded
-                        total = job["total_bytes"]
-                        job["progress"] = int(downloaded * 100 / total) if total else 0
-        with runtime.state_lock:
-            check_cancelled(job)
-            os.replace(temporary, destination)
-            job.update(status="completed", progress=100)
+                    jobs.download_progress(job, downloaded)
+        jobs.commit(job, lambda: os.replace(temporary, destination), status="completed", progress=100)
     except JobCancelled:
         safe_remove(temporary)
-        with runtime.state_lock:
-            job.update(status="cancelled", progress=0, error=None)
+        jobs.settle(job, cancelled=DOWNLOAD_CANCELLED)
     except Exception as error:
         safe_remove(temporary)
-        with runtime.state_lock:
-            if job["_cancel_event"].is_set():
-                job.update(status="cancelled", progress=0, error=None)
-            else:
-                job.update(status="failed", error=str(error))
+        jobs.settle(job, cancelled=DOWNLOAD_CANCELLED, failed={"status": "failed", "error": str(error)})
     finally:
         if response is not None:
             response.close()
-        with runtime.state_lock:
-            job["_response"] = None
+        jobs.update(job, _response=None)
 
 
 def probe_gpu_backend(runtime, backend):
@@ -99,7 +100,8 @@ def probe_gpu_backend(runtime, backend):
 
 
 def download_gpu_worker(runtime, backend):
-    job = runtime.gpu_downloads[backend]
+    jobs = runtime.jobs
+    job = jobs.job("gpu_download", backend)
     info = runtime.GPU_BACKENDS_INFO.get(backend)
     response = None
     archive_path = None
@@ -112,16 +114,13 @@ def download_gpu_worker(runtime, backend):
         version_root = os.path.join(runtime.GPU_RUNTIME_FOLDER, backend, info["version"])
         os.makedirs(os.path.dirname(version_root), exist_ok=True)
         if runtime.installed_gpu_runtime(backend):
-            with runtime.state_lock:
-                job.update(status="completed", progress=100, error=None)
+            jobs.update(job, status="completed", progress=100, error=None)
             return
         archive_path = os.path.join(os.path.dirname(version_root), f"{info['version']}.zip.tmp")
         response = requests.get(info["url"], stream=True, timeout=(10, 60))
         response.raise_for_status()
         total = int(response.headers.get("content-length", 0))
-        with runtime.state_lock:
-            job["_response"] = response
-            job["total_bytes"] = total
+        jobs.update(job, _response=response, total_bytes=total)
         downloaded = 0
         with open(archive_path, "wb") as archive:
             for chunk in response.iter_content(chunk_size=1024 * 1024):
@@ -129,9 +128,7 @@ def download_gpu_worker(runtime, backend):
                 if chunk:
                     archive.write(chunk)
                     downloaded += len(chunk)
-                    with runtime.state_lock:
-                        job["bytes_downloaded"] = downloaded
-                        job["progress"] = int(downloaded * 100 / total) if total else 0
+                    jobs.download_progress(job, downloaded)
         expected_hash = str(info.get("sha256") or "").lower()
         if expected_hash:
             digest = hashlib.sha256()
@@ -142,39 +139,31 @@ def download_gpu_worker(runtime, backend):
                 raise RuntimeError("ตรวจสอบ checksum ของ GPU runtime ไม่ผ่าน")
         staging = tempfile.mkdtemp(prefix=".gpu-runtime-", dir=os.path.dirname(version_root))
         extract_runtime_archive(archive_path, backend, staging)
-        with runtime.state_lock:
-            check_cancelled(job)
+        def install():
+            nonlocal staging
             if os.path.exists(version_root):
                 shutil.rmtree(version_root)
             os.replace(staging, version_root)
             staging = None
-            job.update(status="completed", progress=100, error=None)
+        jobs.commit(job, install, status="completed", progress=100, error=None)
     except JobCancelled:
-        with runtime.state_lock:
-            job.update(status="cancelled", progress=0, error=None)
+        jobs.settle(job, cancelled=DOWNLOAD_CANCELLED)
     except Exception as error:
-        with runtime.state_lock:
-            if job["_cancel_event"].is_set():
-                job.update(status="cancelled", progress=0, error=None)
-            else:
-                job.update(status="failed", error=str(error))
+        jobs.settle(job, cancelled=DOWNLOAD_CANCELLED, failed={"status": "failed", "error": str(error)})
     finally:
         if response is not None:
             response.close()
         safe_remove(archive_path)
         if staging:
             shutil.rmtree(staging, ignore_errors=True)
-        with runtime.state_lock:
-            job["_response"] = None
+        jobs.update(job, _response=None)
 
 def run_ffmpeg_conversion(runtime, input_path, output_path, task_id):
-    job = runtime.transcriptions[task_id]
+    jobs = runtime.jobs
+    job = jobs.job("transcription", task_id)
     check_cancelled(job)
     duration = max(float(job.get("_duration_seconds") or 0), 0.001)
-    with runtime.state_lock:
-        runtime.begin_timed_stage(job, "converting")
-        job["progress"] = 0
-        job["logs"].append("กำลังแปลงเสียงเป็น WAV 16 kHz mono ด้วย FFmpeg...")
+    jobs.begin_stage(job, "converting", progress=0, log="กำลังแปลงเสียงเป็น WAV 16 kHz mono ด้วย FFmpeg...")
     command = [
         runtime.FFMPEG_EXE, "-y", "-hide_banner", "-loglevel", "error", "-i", input_path,
         "-ar", "16000", "-ac", "1", "-c:a", "pcm_s16le",
@@ -197,24 +186,25 @@ def run_ffmpeg_conversion(runtime, input_path, output_path, task_id):
             try:
                 converted_seconds = int(line.split("=", 1)[1]) / 1_000_000
                 fraction = min(1, converted_seconds / duration)
-                with runtime.state_lock:
-                    job["progress"] = min(14, max(0, int(fraction * 15)))
-                    runtime.update_eta(job, fraction)
+                jobs.progress(job, min(14, max(0, int(fraction * 15))), fraction)
             except ValueError:
                 pass
     return_code = process.wait()
-    with runtime.state_lock:
-        job["_process"] = None
+    jobs.clear_process(job)
     check_cancelled(job)
     if return_code != 0:
         raise RuntimeError("FFmpeg ไม่สามารถแปลงไฟล์นี้ได้ กรุณาตรวจว่าไฟล์มีแทร็กเสียง")
-    with runtime.state_lock:
-        job["progress"] = 15
-        job["eta_seconds"] = None
-        job["logs"].append("FFmpeg แปลงไฟล์เสร็จแล้ว")
+    jobs.update(job, progress=15, eta_seconds=None)
+    jobs.log(job, "FFmpeg แปลงไฟล์เสร็จแล้ว")
 
 
-def parse_whisper_progress(runtime, line, job):
+def whisper_stage_progress(fraction):
+    """Map whisper's 0..1 progress onto the job's 15..95 transcription band."""
+    return min(95, 15 + int(fraction * 80))
+
+
+def parse_whisper_progress(line):
+    """Return whisper's progress in a line as a 0..1 fraction, or None."""
     raw_percent = None
     if "progress =" in line:
         value = line.split("progress =", 1)[1].strip().split("%", 1)[0]
@@ -226,10 +216,9 @@ def parse_whisper_progress(runtime, line, job):
             if word.endswith("%") and value.isdigit():
                 raw_percent = int(value)
                 break
-    if raw_percent is not None:
-        fraction = min(1, max(0, raw_percent) / 100)
-        job["progress"] = min(95, 15 + int(fraction * 80))
-        runtime.update_eta(job, fraction)
+    if raw_percent is None:
+        return None
+    return min(1, max(0, raw_percent) / 100)
 
 
 # STATUS_ILLEGAL_INSTRUCTION on Windows (0xC000001D = 3221225501) as unsigned 32-bit integer.
@@ -277,11 +266,10 @@ def _run_whisper_process(runtime, job, wav_path, model_path, output_base, langua
     if initial_prompt:
         command.extend(["--prompt", initial_prompt])
     label = "CPU" if backend == "cpu" else ("NVIDIA CUDA" if backend == "cuda" else "Vulkan")
-    with runtime.state_lock:
-        runtime.begin_timed_stage(job, "transcribing")
-        job["progress"] = 15
-        job["compute_backend"] = backend
-        job["logs"].append(f"กำลังถอดเสียงด้วย {label}...")
+    jobs = runtime.jobs
+    jobs.begin_stage(
+        job, "transcribing", progress=15, compute_backend=backend, log=f"กำลังถอดเสียงด้วย {label}...",
+    )
     try:
         process = subprocess.Popen(
             command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
@@ -300,13 +288,13 @@ def _run_whisper_process(runtime, job, wav_path, model_path, output_base, langua
             line = raw_line.strip()
             if line:
                 output_lines.append(line)
-                with runtime.state_lock:
-                    append_public_log(job, line)
-                    parse_whisper_progress(runtime, line, job)
+                jobs.log(job, line, public=True)
+                fraction = parse_whisper_progress(line)
+                if fraction is not None:
+                    jobs.progress(job, whisper_stage_progress(fraction), fraction)
         return_code = process.wait()
     finally:
-        with runtime.state_lock:
-            job["_process"] = None
+        jobs.clear_process(job)
     check_cancelled(job)
     if return_code != 0:
         # Detect STATUS_ILLEGAL_INSTRUCTION: ggml loaded an AVX-512 CPU backend DLL
@@ -342,7 +330,7 @@ def _run_whisper_process(runtime, job, wav_path, model_path, output_base, langua
 
 
 def run_whisper_transcription(runtime, wav_path, model_path, output_base, language, threads, task_id):
-    job = runtime.transcriptions[task_id]
+    job = runtime.jobs.job("transcription", task_id)
     check_cancelled(job)
     backend = job.get("_compute_backend", "cpu")
     try:
@@ -355,20 +343,16 @@ def run_whisper_transcription(runtime, wav_path, model_path, output_base, langua
         if backend == "cpu" or not is_gpu_error(error):
             raise
         safe_remove(output_base + ".srt")
-        with runtime.state_lock:
-            check_cancelled(job)
-            job["_compute_backend"] = "cpu"
-            job["compute_backend"] = "cpu"
-            job["used_cpu_fallback"] = True
-            job["fallback_reason"] = "GPU ใช้งานไม่ได้ จึงกลับไปใช้ CPU"
-            append_public_log(job, error)
-            job["logs"].append("กำลังลองใหม่ด้วย CPU...")
+        runtime.jobs.commit(job, **cpu_fallback("GPU ใช้งานไม่ได้ จึงกลับไปใช้ CPU"))
+        runtime.jobs.log(job, error, public=True)
+        runtime.jobs.log(job, "กำลังลองใหม่ด้วย CPU...")
         _run_whisper_process(
             runtime, job, wav_path, model_path, output_base, language, threads, task_id, "cpu",
         )
 
 def transcription_worker(runtime, task_id, input_path, model_filename, language, threads, owns_input=True):
-    job = runtime.transcriptions[task_id]
+    jobs = runtime.jobs
+    job = jobs.job("transcription", task_id)
     wav_path = os.path.join(runtime.UPLOAD_FOLDER, f"{task_id}.wav")
     output_base = os.path.join(runtime.OUTPUT_FOLDER, task_id)
     srt_path = output_base + ".srt"
@@ -379,19 +363,16 @@ def transcription_worker(runtime, task_id, input_path, model_filename, language,
             output_base, language, threads, task_id,
         )
         if not os.path.exists(srt_path) and job.get("_compute_backend") != "cpu":
-            with runtime.state_lock:
-                check_cancelled(job)
-                job["_compute_backend"] = "cpu"
-                job["compute_backend"] = "cpu"
-                job["used_cpu_fallback"] = True
-                job["fallback_reason"] = "GPU ไม่สร้างไฟล์ SRT จึงกลับไปใช้ CPU"
-                job["logs"].append("GPU ไม่ได้สร้างไฟล์ SRT กำลังลองใหม่ด้วย CPU...")
+            jobs.commit(
+                job, log="GPU ไม่ได้สร้างไฟล์ SRT กำลังลองใหม่ด้วย CPU...",
+                **cpu_fallback("GPU ไม่สร้างไฟล์ SRT จึงกลับไปใช้ CPU"),
+            )
             run_whisper_transcription(
                 runtime, wav_path, os.path.join(runtime.MODEL_FOLDER, model_filename),
                 output_base, language, threads, task_id,
             )
-        with runtime.state_lock:
-            check_cancelled(job)
+        def publish_subtitles():
+            # Runs inside jobs.commit, after the cancel check and under the registry lock.
             if not os.path.exists(srt_path):
                 raise RuntimeError("ถอดเสียงเสร็จแล้วแต่ไม่พบไฟล์ SRT")
             with open(srt_path, "r", encoding="utf-8-sig") as generated_srt:
@@ -417,33 +398,31 @@ def transcription_worker(runtime, task_id, input_path, model_filename, language,
                     f"{issue['code']}: cue {issue['cue_index'] + 1} — {issue['message']}"
                 )
             write_srt_atomic(srt_path, serialize_srt(segmentation.cues))
-            job.update(status="completed", progress=100, eta_seconds=0, srt_filename=f"{task_id}.srt")
+        jobs.commit(
+            job, publish_subtitles,
+            status="completed", progress=100, eta_seconds=0, srt_filename=f"{task_id}.srt",
+        )
     except JobCancelled:
         safe_remove(srt_path)
-        with runtime.state_lock:
-            job.update(status="cancelled", error=None, srt_filename=None)
-            job["logs"].append("ยกเลิกงานและลบไฟล์ชั่วคราวแล้ว")
+        jobs.settle(job, cancelled=TRANSCRIPTION_CANCELLED, cancel_log=TRANSCRIPTION_CANCEL_LOG)
     except Exception as error:
         safe_remove(srt_path)
-        with runtime.state_lock:
-            if job["_cancel_event"].is_set():
-                job.update(status="cancelled", error=None, srt_filename=None)
-                job["logs"].append("ยกเลิกงานและลบไฟล์ชั่วคราวแล้ว")
-            else:
-                safe_error = redact_diagnostic(error, job)
-                job.update(status="failed", error=safe_error, srt_filename=None)
-                append_public_log(job, f"ERROR: {error}")
+        jobs.settle(
+            job, cancelled=TRANSCRIPTION_CANCELLED, cancel_log=TRANSCRIPTION_CANCEL_LOG,
+            failed={"status": "failed", "error": redact_diagnostic(error, job), "srt_filename": None},
+            fail_log=f"ERROR: {error}",
+        )
     finally:
         terminate_process_tree(job.get("_process"))
-        with runtime.state_lock:
-            job["_process"] = None
+        jobs.clear_process(job)
         if owns_input:
             safe_remove(input_path)
         safe_remove(wav_path)
 
 
 def video_render_worker(runtime, render_id, task_id, input_path, owns_input, font_key, font_size, outline_width=2, background=True, shadow_depth=0, position="bottom", margin_v=48):
-    job = runtime.video_renders[render_id]
+    jobs = runtime.jobs
+    job = jobs.job("video_render", render_id)
     output_path = os.path.join(runtime.OUTPUT_FOLDER, f"{render_id}.mp4")
     temporary_path = os.path.join(runtime.OUTPUT_FOLDER, f"{render_id}.tmp.mp4")
     subtitle_path = job.get("_subtitle_path")
@@ -455,16 +434,15 @@ def video_render_worker(runtime, render_id, task_id, input_path, owns_input, fon
                 "render_capacity_unknown", "Render capacity was not admitted before execution.",
             )
         ensure_render_capacity(runtime.OUTPUT_FOLDER, capacity_estimate)
-        subtitle_filename = os.path.basename(subtitle_path or runtime.transcriptions[task_id]["srt_filename"])
+        subtitle_filename = os.path.basename(subtitle_path or jobs.job("transcription", task_id)["srt_filename"])
         subtitle_filter = build_subtitle_filter(
             subtitle_filename, font_key, font_size, outline_width,
             background, shadow_depth, position, margin_v,
         )
         duration = max(float(capacity_estimate.duration_seconds), 0.001)
-        with runtime.state_lock:
-            check_cancelled(job)
-            runtime.begin_timed_stage(job, "rendering")
-            job["logs"].append("กำลังสร้างวิดีโอ MP4 และฝังคำบรรยายด้วย FFmpeg...")
+        jobs.begin_stage(
+            job, "rendering", check=True, log="กำลังสร้างวิดีโอ MP4 และฝังคำบรรยายด้วย FFmpeg...",
+        )
         command = [
             runtime.FFMPEG_EXE, "-y", "-hide_banner", "-loglevel", "error", "-i", input_path,
             "-vf", subtitle_filter, "-c:v", "libx264", "-preset", "medium", "-crf", "20",
@@ -476,11 +454,7 @@ def video_render_worker(runtime, render_id, task_id, input_path, owns_input, fon
             encoding="utf-8", errors="ignore", env=runtime_environment(runtime, runtime.FFMPEG_EXE),
             cwd=runtime.OUTPUT_FOLDER, **process_options(),
         )
-        with runtime.state_lock:
-            job["_process"] = process
-        if job["_cancel_event"].is_set():
-            terminate_process_tree(process)
-            raise JobCancelled()
+        set_active_process(runtime, job, process)
         for raw_line in process.stdout or []:
             check_cancelled(job)
             ensure_render_emergency_capacity(
@@ -490,43 +464,37 @@ def video_render_worker(runtime, render_id, task_id, input_path, owns_input, fon
             if line.startswith("out_time_ms="):
                 try:
                     elapsed_seconds = int(line.split("=", 1)[1]) / 1_000_000
-                    with runtime.state_lock:
-                        fraction = min(1, max(0, elapsed_seconds / duration))
-                        job["progress"] = min(99, max(0, int(fraction * 100)))
-                        runtime.update_eta(job, fraction)
+                    fraction = min(1, max(0, elapsed_seconds / duration))
+                    jobs.progress(job, min(99, max(0, int(fraction * 100))), fraction)
                 except ValueError:
                     pass
             elif line and not line.startswith(("frame=", "fps=", "stream_", "bitrate=", "total_size=", "out_time_", "dup_frames=", "drop_frames=", "speed=", "progress=")):
-                with runtime.state_lock:
-                    append_public_log(job, line)
+                jobs.log(job, line, public=True)
         return_code = process.wait()
-        with runtime.state_lock:
-            job["_process"] = None
-            check_cancelled(job)
+        jobs.clear_process(job)
+
+        def publish_video():
+            # Runs inside jobs.commit, after the cancel check and under the registry lock.
             if return_code != 0 or not os.path.exists(temporary_path):
                 raise RuntimeError("FFmpeg ไม่สามารถสร้างวิดีโอพร้อมซับได้")
             os.replace(temporary_path, output_path)
-            job.update(status="completed", progress=100, eta_seconds=0, video_filename=f"{render_id}.mp4")
-            job["logs"].append("สร้างวิดีโอพร้อมซับเสร็จแล้ว")
+        jobs.commit(
+            job, publish_video, log="สร้างวิดีโอพร้อมซับเสร็จแล้ว",
+            status="completed", progress=100, eta_seconds=0, video_filename=f"{render_id}.mp4",
+        )
     except JobCancelled:
         safe_remove(temporary_path)
-        with runtime.state_lock:
-            job.update(status="cancelled", error=None, video_filename=None)
-            job["logs"].append("ยกเลิกการสร้างวิดีโอและลบไฟล์ชั่วคราวแล้ว")
+        jobs.settle(job, cancelled=RENDER_CANCELLED, cancel_log=RENDER_CANCEL_LOG)
     except Exception as error:
         safe_remove(temporary_path)
-        with runtime.state_lock:
-            if job["_cancel_event"].is_set():
-                job.update(status="cancelled", error=None, video_filename=None)
-                job["logs"].append("ยกเลิกการสร้างวิดีโอและลบไฟล์ชั่วคราวแล้ว")
-            else:
-                safe_error = redact_diagnostic(error, job)
-                job.update(status="failed", error=safe_error, video_filename=None)
-                append_public_log(job, f"ERROR: {error}")
+        jobs.settle(
+            job, cancelled=RENDER_CANCELLED, cancel_log=RENDER_CANCEL_LOG,
+            failed={"status": "failed", "error": redact_diagnostic(error, job), "video_filename": None},
+            fail_log=f"ERROR: {error}",
+        )
     finally:
         terminate_process_tree(job.get("_process"))
-        with runtime.state_lock:
-            job["_process"] = None
+        jobs.clear_process(job)
         if owns_input:
             safe_remove(input_path)
         if subtitle_path:

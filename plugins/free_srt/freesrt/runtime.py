@@ -2,13 +2,13 @@
 
 import os
 import threading
-import time
 import uuid
 import shutil
 
 from .compute import (GPU_BACKENDS_INFO, detect_gpu_vendors, installed_runtime,
                      normalize_compute_mode, normalize_gpu_backend, recommended_backend)
 from .files import atomic_write_json, read_json_object, safe_remove
+from .jobs import JobRegistry, update_eta
 from .glossary import build_initial_prompt as build_prompt_from_entries, validate_glossary
 from .model_catalog import MODELS_INFO
 from .settings import normalize_editor_backup as normalize_backup_payload
@@ -47,19 +47,14 @@ class Runtime:
         self.FFPROBE_EXE = os.environ.get("FFPROBE_EXE", bundled_ffprobe if os.path.exists(bundled_ffprobe) else (shutil.which("ffprobe") or "ffprobe"))
         self._dll_directory_handles = []
         self.segmentation_config = SegmentationConfig()
-        self.state_lock = threading.RLock()
-        self.downloads = {}
-        self.gpu_downloads = {}
-        self.transcriptions = {}
-        self.video_renders = {}
-        self.local_selections = {}
-        self.LOCAL_SELECTION_TTL_SECONDS = 15 * 60
-
-    def cleanup_expired_selections(self, now=None):
-        now = time.monotonic() if now is None else now
-        for selection_id, selection in list(self.local_selections.items()):
-            if selection["expires_at"] <= now:
-                self.local_selections.pop(selection_id, None)
+        self.jobs = JobRegistry()
+        # Aliases for tests and diagnostics; production code goes through self.jobs.
+        self.state_lock = self.jobs.lock
+        self.downloads = self.jobs.downloads
+        self.gpu_downloads = self.jobs.gpu_downloads
+        self.transcriptions = self.jobs.transcriptions
+        self.video_renders = self.jobs.video_renders
+        self.local_selections = self.jobs.local_selections
 
     def installed_gpu_runtime(self, backend):
         return installed_runtime(os.path.dirname(self.GPU_RUNTIME_FOLDER), backend)
@@ -84,24 +79,7 @@ class Runtime:
         return normalize_backup_payload(payload, MODELS_INFO)
 
     def update_eta(self, job, fraction):
-        fraction = max(0.0, min(1.0, float(fraction)))
-        started = job.get("_stage_started_at")
-        elapsed = time.monotonic() - started if started else 0
-        if elapsed < 2 or fraction < 0.02 or fraction >= 1:
-            job["eta_seconds"] = None
-            return
-        estimate = max(0, elapsed * (1 - fraction) / fraction)
-        previous = job.get("_eta_smoothed")
-        smoothed = estimate if previous is None else previous * 0.72 + estimate * 0.28
-        job["_eta_smoothed"] = smoothed
-        job["eta_seconds"] = int(round(smoothed))
-
-    def begin_timed_stage(self, job, status):
-        job.update(status=status, eta_seconds=None, _eta_smoothed=None, _stage_started_at=time.monotonic())
-
-    def has_active_render(self, exclude_id=None):
-        active = {"reserved", "uploading", "preflighting", "queued", "rendering", "cancelling"}
-        return any(identifier != exclude_id and job["status"] in active for identifier, job in self.video_renders.items())
+        update_eta(job, fraction)
 
     def ensure_upload_capacity(self, content_length):
         from .runtime_ops import ensure_upload_capacity
@@ -126,7 +104,7 @@ class Runtime:
         for backend, info in GPU_BACKENDS_INFO.items():
             installed = self.installed_gpu_runtime(backend)
             available, error = probe_gpu_backend(self, backend) if installed else (False, None)
-            download = self.gpu_downloads.get(backend) or {}
+            download = self.jobs.snapshot("gpu_download", backend) or {}
             result.append({"id": backend, "name": info["name"], "description": info["description"], "badge": info["badge"], "version": info["version"], "vendors": info["vendors"], "installed": bool(installed), "available": bool(available), "error": error, "download_available": bool(info.get("url")), "download_size": info.get("size", ""), "download_source": info.get("source", ""), "download_status": download.get("status", "not_downloaded"), "download_progress": download.get("progress", 0), "download_error": download.get("error")})
         return {"hardware": {"gpu_detected": bool(vendors), "vendors": vendors}, "recommended_backend": recommended_backend(vendors), "backends": result}
 
@@ -145,13 +123,6 @@ class Runtime:
                 return candidate
         return "cpu"
 
-    def has_active_transcription(self, exclude_id=None):
-        active = {"reserved", "uploading", "preflighting", "starting", "queued", "converting", "transcribing", "cancelling"}
-        return any(
-            identifier != exclude_id and job["status"] in active
-            for identifier, job in self.transcriptions.items()
-        )
-
     def restore_editor_backup(self, backup, content, duration_seconds, write_srt_atomic):
         """Write a recovered subtitle and publish its completed job atomically to callers."""
         task_id = str(uuid.uuid4())
@@ -168,8 +139,7 @@ class Runtime:
             "_source_path": None, "_owns_input": False,
             "_cancel_event": threading.Event(), "_process": None,
         }
-        with self.state_lock:
-            self.transcriptions[task_id] = job
+        self.jobs.add_completed_transcription(task_id, job)
         return task_id
 
     def download_model_worker(self, filename):

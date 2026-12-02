@@ -395,14 +395,17 @@ class AppTestCase(unittest.TestCase):
 
     def test_eta_is_smoothed_and_internal_clock_is_private(self):
         job = {"_stage_started_at": 10, "_eta_smoothed": None, "eta_seconds": None}
-        with patch("toolshub_free_srt.runtime.time.monotonic", return_value=20):
+        with patch("toolshub_free_srt.jobs.time.monotonic", return_value=20):
             self.runtime.update_eta(job, 0.25)
         self.assertEqual(job["eta_seconds"], 30)
         self.assertNotIn("_stage_started_at", public_state(job))
     def test_whisper_progress_maps_to_transcription_stage_and_eta(self):
         job = {"_stage_started_at": 10, "_eta_smoothed": None, "eta_seconds": None, "progress": 15}
-        with patch("toolshub_free_srt.runtime.time.monotonic", return_value=20):
-            workers.parse_whisper_progress(self.runtime, "whisper_print_progress_callback: progress = 25%", job)
+        fraction = workers.parse_whisper_progress("whisper_print_progress_callback: progress = 25%")
+        self.assertEqual(fraction, 0.25)
+        self.assertIsNone(workers.parse_whisper_progress("whisper_init: loading model"))
+        with patch("toolshub_free_srt.jobs.time.monotonic", return_value=20):
+            self.runtime.jobs.progress(job, workers.whisper_stage_progress(fraction), fraction)
         self.assertEqual(job["progress"], 35)
         self.assertEqual(job["eta_seconds"], 30)
     def seed_completed_subtitles(self, task_id="editor"):

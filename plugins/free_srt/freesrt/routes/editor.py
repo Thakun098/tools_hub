@@ -90,12 +90,11 @@ def register_editor_routes(app, runtime):
 
     @app.route("/api/subtitles/<task_id>", methods=["GET", "PUT"])
     def subtitles(task_id):
-        with runtime.state_lock:
-            job = runtime.transcriptions.get(task_id)
-            if not job or job["status"] != "completed" or not job["srt_filename"]:
-                return jsonify(error="Completed task not found"), 404
-            current_path = os.path.join(runtime.OUTPUT_FOLDER, job["srt_filename"])
-            original_path = os.path.join(runtime.OUTPUT_FOLDER, f"{task_id}.original.srt")
+        job = runtime.jobs.completed_transcription(task_id)
+        if not job:
+            return jsonify(error="Completed task not found"), 404
+        current_path = os.path.join(runtime.OUTPUT_FOLDER, job["srt_filename"])
+        original_path = os.path.join(runtime.OUTPUT_FOLDER, f"{task_id}.original.srt")
         if request.method == "GET":
             try:
                 with open(current_path, "r", encoding="utf-8-sig") as current_file:
@@ -122,12 +121,11 @@ def register_editor_routes(app, runtime):
 
     @app.route("/api/subtitles/<task_id>/reset", methods=["POST"])
     def reset_subtitles(task_id):
-        with runtime.state_lock:
-            job = runtime.transcriptions.get(task_id)
-            if not job or job["status"] != "completed":
-                return jsonify(error="Completed task not found"), 404
-            current_path = os.path.join(runtime.OUTPUT_FOLDER, job["srt_filename"])
-            original_path = os.path.join(runtime.OUTPUT_FOLDER, f"{task_id}.original.srt")
+        job = runtime.jobs.completed_transcription(task_id)
+        if not job:
+            return jsonify(error="Completed task not found"), 404
+        current_path = os.path.join(runtime.OUTPUT_FOLDER, job["srt_filename"])
+        original_path = os.path.join(runtime.OUTPUT_FOLDER, f"{task_id}.original.srt")
         if not os.path.exists(original_path):
             return jsonify(error="Original subtitles not found"), 404
         try:
@@ -144,22 +142,20 @@ def register_editor_routes(app, runtime):
 
     @app.route("/api/download/<task_id>")
     def download_srt(task_id):
-        with runtime.state_lock:
-            job = runtime.transcriptions.get(task_id)
-            if not job or job["status"] != "completed" or not job["srt_filename"]:
-                return jsonify(error="Result file not found or transcription not completed"), 404
-            filename = job["srt_filename"]
+        job = runtime.jobs.completed_transcription(task_id)
+        if not job:
+            return jsonify(error="Result file not found or transcription not completed"), 404
+        filename = job["srt_filename"]
         if not os.path.exists(os.path.join(runtime.OUTPUT_FOLDER, filename)):
             return jsonify(error="SRT file does not exist on disk"), 404
         return send_from_directory(runtime.OUTPUT_FOLDER, filename, as_attachment=True, download_name="transcription.srt")
 
     @app.route("/api/download/<task_id>/txt")
     def download_txt(task_id):
-        with runtime.state_lock:
-            job = runtime.transcriptions.get(task_id)
-            if not job or job["status"] != "completed" or not job["srt_filename"]:
-                return jsonify(error="Result file not found or transcription not completed"), 404
-            path = os.path.join(runtime.OUTPUT_FOLDER, job["srt_filename"])
+        job = runtime.jobs.completed_transcription(task_id)
+        if not job:
+            return jsonify(error="Result file not found or transcription not completed"), 404
+        path = os.path.join(runtime.OUTPUT_FOLDER, job["srt_filename"])
         if not os.path.exists(path):
             return jsonify(error="SRT file does not exist on disk"), 404
         try:
@@ -177,11 +173,10 @@ def register_editor_routes(app, runtime):
 
     @app.route("/api/preview/<task_id>")
     def preview_srt(task_id):
-        with runtime.state_lock:
-            job = runtime.transcriptions.get(task_id)
-            if not job or job["status"] != "completed" or not job["srt_filename"]:
-                return jsonify(error="Result file not found or transcription not completed"), 404
-            path = os.path.join(runtime.OUTPUT_FOLDER, job["srt_filename"])
+        job = runtime.jobs.completed_transcription(task_id)
+        if not job:
+            return jsonify(error="Result file not found or transcription not completed"), 404
+        path = os.path.join(runtime.OUTPUT_FOLDER, job["srt_filename"])
         if not os.path.exists(path):
             return jsonify(error="SRT file does not exist on disk"), 404
         try:

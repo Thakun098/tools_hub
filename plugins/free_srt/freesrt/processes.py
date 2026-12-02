@@ -46,8 +46,7 @@ def terminate_process_tree(process):
 
 
 def set_active_process(runtime, job, process):
-    with runtime.state_lock:
-        job["_process"] = process
+    runtime.jobs.set_process(job, process)
     if job["_cancel_event"].is_set():
         terminate_process_tree(process)
         raise JobCancelled()
