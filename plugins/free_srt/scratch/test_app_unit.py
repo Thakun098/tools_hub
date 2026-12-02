@@ -376,7 +376,6 @@ class AppTestCase(unittest.TestCase):
         self.assertFalse(app.transcriptions[task_id]["has_video"])
         subtitle = self.client.get(f"/api/subtitles/{task_id}").get_json()
         self.assertEqual(subtitle["cues"], cues)
-        self.assertEqual(subtitle["original_cues"], cues)
 
     def test_editor_backup_restores_legacy_srt_content(self):
         legacy = {"version": 1, "saved_at": 1, "input_name": "old", "cue_count": 1, "dirty": True,
@@ -465,6 +464,23 @@ class AppTestCase(unittest.TestCase):
         self.assertEqual(first, {"display_length": 3, "issues": []})
         self.assertEqual([issue["key"] for issue in second["issues"]], ["time", "overlap", "empty"])
         self.assertEqual(self.client.post("/api/cues/check", json={"cues": {}}).status_code, 400)
+
+    def test_editor_opens_current_cues_when_original_is_malformed(self):
+        _, original, _ = self.seed_completed_subtitles("bad-original")
+        Path(original).write_text("not srt", encoding="utf-8")
+        response = self.client.get("/api/subtitles/bad-original")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.get_json()["cues"], [{"start_ms": 1000, "end_ms": 3000, "text": "ข้อความเดิม"}])
+
+    def test_saved_cues_with_lone_carriage_returns_reopen(self):
+        self.seed_completed_subtitles("carriage")
+        saved = self.client.put("/api/subtitles/carriage", json={"cues": [
+            {"start_ms": 0, "end_ms": 1000, "text": "first\r\rsecond"},
+        ]})
+        self.assertEqual(saved.status_code, 200)
+        reopened = self.client.get("/api/subtitles/carriage")
+        self.assertEqual(reopened.status_code, 200)
+        self.assertEqual(reopened.get_json()["cues"], saved.get_json()["cues"])
 
     def test_editor_reset_rejects_invalid_original_without_overwriting_current(self):
         current, original, initial = self.seed_completed_subtitles("invalid-reset")

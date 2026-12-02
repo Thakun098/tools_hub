@@ -15,7 +15,7 @@ export const appState = {
   glossary: [],
   glossaryTimer: null,
   editStart: null,
-  checks: [],
+  checks: null,
   issueMap: {},
   qualityCursor: -1,
   hasVideo: false,

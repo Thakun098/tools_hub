@@ -1,7 +1,7 @@
 import unittest
 
 from freesrt.segmentation import display_length, split_text
-from freesrt.subtitles import check_cues, cues_from_json, split_cue
+from freesrt.subtitles import check_cues, cues_from_json, parse_srt, serialize_srt, split_cue, validate_cues
 from freesrt.thai_words import word_end_offsets
 
 
@@ -40,6 +40,11 @@ class SplitTextTestCase(unittest.TestCase):
 
     def test_display_length_keeps_thai_spacing_mark_attached(self):
         self.assertEqual(display_length("กำ"), 1)
+
+    def test_flag_is_one_grapheme_that_never_splits(self):
+        self.assertEqual(display_length("🇹🇭🇯🇵"), 2)
+        self.assertIsNone(split_text("🇹🇭"))
+        self.assertEqual(split_text("🇹🇭🇯🇵")[:2], ("🇹🇭", "🇯🇵"))
 
 
 class SplitCueTestCase(unittest.TestCase):
@@ -102,6 +107,16 @@ class CheckCuesTestCase(unittest.TestCase):
         [fast] = check_cues([{"start_ms": 0, "end_ms": 1_000, "text": "abcdefghijklmnopqrstuvwxyz"}])
         self.assertEqual(issue_keys(fast), ["speed"])
         self.assertTrue(all(issue["type"] == "warning" for issue in result["issues"] + fast["issues"]))
+
+
+class ValidateCuesTestCase(unittest.TestCase):
+    def test_every_line_break_kind_survives_an_srt_round_trip(self):
+        for text in ("first\r\rsecond", "first\r\n\r\nsecond", "first\u2028\u2028second", "first\n \nsecond"):
+            with self.subTest(text=text):
+                cues = validate_cues([{"start_ms": 0, "end_ms": 1000, "text": text}])
+                written = serialize_srt(cues).replace("\r\n", "\n").replace("\r", "\n")
+                self.assertEqual(parse_srt(written), cues)
+                self.assertEqual(cues[0]["text"], "first\nsecond")
 
 
 class CuesFromJsonTestCase(unittest.TestCase):

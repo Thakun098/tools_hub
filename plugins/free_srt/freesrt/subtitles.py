@@ -72,6 +72,7 @@ def validate_cues(cues):
     """Return cues with tidy text, or raise for the first cue that cannot be saved.
 
     Blank lines are dropped from cue text because SRT reads them as a cue boundary.
+    Lines split exactly as ``parse_srt`` splits them, so every line break kind round-trips.
     """
 
     if not cues:
@@ -80,7 +81,7 @@ def validate_cues(cues):
     for position, cue in enumerate(cues, 1):
         if cue["end_ms"] <= cue["start_ms"]:
             raise ValueError(f"Subtitle block {position} must end after it starts")
-        text = "\n".join(line.strip() for line in cue["text"].replace("\r\n", "\n").split("\n") if line.strip())
+        text = "\n".join(line.strip() for line in cue["text"].splitlines() if line.strip())
         if not text:
             raise ValueError(f"Subtitle block {position} has no text")
         validated.append({**cue, "text": text})

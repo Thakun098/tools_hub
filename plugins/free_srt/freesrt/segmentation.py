@@ -24,6 +24,7 @@ _THAI_LEADING_VOWELS = frozenset("เแโใไ")
 _VARIATION_SELECTORS = frozenset(chr(value) for value in range(0xFE00, 0xFE10))
 _EMOJI_MODIFIERS = frozenset(chr(value) for value in range(0x1F3FB, 0x1F400))
 _SPACING_MARKS = frozenset("\u0e33\u0eb3")
+_REGIONAL_INDICATORS = frozenset(chr(value) for value in range(0x1F1E6, 0x1F200))
 
 
 @dataclass(frozen=True)
@@ -75,6 +76,7 @@ def grapheme_units(text: str) -> list[str]:
             or char in _SPACING_MARKS
             or char == "\u200d"
             or previous.endswith("\u200d")
+            or (char in _REGIONAL_INDICATORS and len(previous) == 1 and previous in _REGIONAL_INDICATORS)
         ):
             clusters[-1] += char
         else:

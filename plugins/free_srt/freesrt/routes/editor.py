@@ -134,10 +134,7 @@ def register_editor_routes(app, services):
         if request.method == "GET":
             try:
                 with open(current_path, "r", encoding="utf-8-sig") as current_file:
-                    current = services.parse_srt(current_file.read())
-                with open(original_path if os.path.exists(original_path) else current_path, "r", encoding="utf-8-sig") as original_file:
-                    original = services.parse_srt(original_file.read())
-                return jsonify(cues=current, original_cues=original)
+                    return jsonify(cues=services.parse_srt(current_file.read()))
             except ValueError as error:
                 return jsonify(error=str(error)), 400
             except OSError as error:

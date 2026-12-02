@@ -20,6 +20,12 @@ json_values = st.recursive(
 )
 non_object_json = json_values.filter(lambda value: not isinstance(value, dict))
 non_string_json = json_values.filter(lambda value: not isinstance(value, str))
+non_list_json = json_values.filter(lambda value: not isinstance(value, list))
+cue_like = st.fixed_dictionaries({
+    "start_ms": st.integers(min_value=-5, max_value=10_000) | json_scalars,
+    "end_ms": st.integers(min_value=-5, max_value=10_000) | json_scalars,
+    "text": st.text(max_size=80) | json_scalars,
+})
 PROPERTY = settings(max_examples=60, deadline=None, suppress_health_check=[HealthCheck.too_slow])
 
 JSON_ROUTES = [
@@ -27,6 +33,8 @@ JSON_ROUTES = [
     ("PUT", "/srt/api/glossary"),
     ("PUT", "/srt/api/preferences"),
     ("PUT", "/srt/api/editor-backup"),
+    ("POST", "/srt/api/cues/split"),
+    ("POST", "/srt/api/cues/check"),
     ("POST", "/image-tools/api/jobs"),
     ("POST", "/image-tools/api/uploads/discard"),
 ]
@@ -83,16 +91,29 @@ class ApiRobustnessProperties(unittest.TestCase):
         self.assertIn(self.send("PUT", "/srt/api/glossary", {"entries": entries}).status_code, {200, 400})
 
     @PROPERTY
-    @given(content=non_string_json)
-    def test_subtitle_save_rejects_non_text_content(self, content):
+    @given(cues=non_list_json)
+    def test_subtitle_save_rejects_cues_that_are_not_a_list(self, cues):
         task_id = self.completed_task()
-        self.assertEqual(self.send("PUT", f"/srt/api/subtitles/{task_id}", {"content": content}).status_code, 400)
+        self.assertEqual(self.send("PUT", f"/srt/api/subtitles/{task_id}", {"cues": cues}).status_code, 400)
 
     @PROPERTY
-    @given(content=st.text(max_size=200))
-    def test_subtitle_save_of_any_text_never_crashes(self, content):
+    @given(cues=st.lists(cue_like, max_size=4))
+    def test_subtitle_save_of_any_cue_list_never_crashes_and_reopens(self, cues):
         task_id = self.completed_task()
-        self.assertIn(self.send("PUT", f"/srt/api/subtitles/{task_id}", {"content": content}).status_code, {200, 400})
+        status = self.send("PUT", f"/srt/api/subtitles/{task_id}", {"cues": cues}).status_code
+        self.assertIn(status, {200, 400})
+        self.assertEqual(self.client.get(f"/srt/api/subtitles/{task_id}").status_code, 200)
+
+    @PROPERTY
+    @given(cue=cue_like, ratio=json_scalars, at_ms=json_scalars)
+    def test_cue_split_never_crashes(self, cue, ratio, at_ms):
+        status = self.send("POST", "/srt/api/cues/split", {"cue": cue, "ratio": ratio, "at_ms": at_ms}).status_code
+        self.assertIn(status, {200, 400})
+
+    @PROPERTY
+    @given(cues=st.lists(cue_like, max_size=4))
+    def test_cue_check_never_crashes(self, cues):
+        self.assertIn(self.send("POST", "/srt/api/cues/check", {"cues": cues}).status_code, {200, 400})
 
 
 if __name__ == "__main__":

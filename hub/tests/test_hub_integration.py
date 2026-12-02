@@ -47,10 +47,9 @@ class HubIntegrationTest(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(self.client.get("/srt/api/glossary").get_json()["entries"], entries)
 
-        content = "1\n00:00:00,000 --> 00:00:01,000\nhello\n"
         response = self.client.put(
             "/srt/api/editor-backup",
-            json={"content": content, "input_name": "test", "dirty": True},
+            json={"cues": [{"start_ms": 0, "end_ms": 1000, "text": "hello"}], "input_name": "test", "dirty": True},
         )
         self.assertEqual(response.status_code, 200)
         self.assertTrue(self.client.get("/srt/api/editor-backup").get_json()["available"])
