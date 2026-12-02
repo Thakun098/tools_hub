@@ -56,7 +56,10 @@ def register_editor_routes(app, services):
         if not backup:
             return jsonify(error="ไม่พบคำบรรยายสำรอง"), 404
         try:
-            cues = services.parse_srt(str(backup.get("content", "")))
+            if "cues" in backup:
+                cues = services.validate_cues(services.cues_from_json(backup["cues"]))
+            else:
+                cues = services.parse_srt(str(backup.get("content", "")))
             content = services.serialize_srt(cues)
             task_id = str(uuid.uuid4())
             current_path = os.path.join(services.OUTPUT_FOLDER, f"{task_id}.srt")
@@ -98,6 +101,28 @@ def register_editor_routes(app, services):
         except (ValueError, OSError) as error:
             return jsonify(error=str(error)), 400
 
+    @app.route("/api/cues/split", methods=["POST"])
+    def split_cue():
+        try:
+            body = json_object_body()
+            [cue] = services.cues_from_json([body.get("cue")])
+            ratio, at_ms = body.get("ratio"), body.get("at_ms")
+            if ratio is not None and (type(ratio) not in (int, float)):
+                raise ValueError("ratio must be a number")
+            if at_ms is not None and type(at_ms) is not int:
+                raise ValueError("at_ms must be an integer")
+            return jsonify(cues=services.split_cue(cue, ratio, at_ms))
+        except ValueError as error:
+            return jsonify(error=str(error)), 400
+
+    @app.route("/api/cues/check", methods=["POST"])
+    def check_cues():
+        try:
+            cues = services.cues_from_json(json_object_body().get("cues"))
+        except ValueError as error:
+            return jsonify(error=str(error)), 400
+        return jsonify(cues=services.check_cues(cues))
+
     @app.route("/api/subtitles/<task_id>", methods=["GET", "PUT"])
     def subtitles(task_id):
         with services.state_lock:
@@ -109,23 +134,23 @@ def register_editor_routes(app, services):
         if request.method == "GET":
             try:
                 with open(current_path, "r", encoding="utf-8-sig") as current_file:
-                    current = current_file.read()
+                    current = services.parse_srt(current_file.read())
                 with open(original_path if os.path.exists(original_path) else current_path, "r", encoding="utf-8-sig") as original_file:
-                    original = original_file.read()
-                return jsonify(content=current, original_content=original)
+                    original = services.parse_srt(original_file.read())
+                return jsonify(cues=current, original_cues=original)
+            except ValueError as error:
+                return jsonify(error=str(error)), 400
             except OSError as error:
                 return jsonify(error=str(error)), 500
         try:
-            content = json_object_body().get("content", "")
-            if not isinstance(content, str):
-                raise ValueError("Subtitle content must be text")
-            normalized = services.serialize_srt(services.parse_srt(content))
+            cues = services.validate_cues(services.cues_from_json(json_object_body().get("cues")))
+            normalized = services.serialize_srt(cues)
             if not os.path.exists(original_path):
                 with open(current_path, "r", encoding="utf-8-sig") as current_file:
                     original_content = services.serialize_srt(services.parse_srt(current_file.read()))
                 services.write_srt_atomic(original_path, original_content)
             services.write_srt_atomic(current_path, normalized)
-            return jsonify(content=normalized, message="Subtitles saved")
+            return jsonify(cues=cues, message="Subtitles saved")
         except (ValueError, OSError) as error:
             services.safe_remove(current_path + ".tmp")
             return jsonify(error=str(error)), 400
@@ -142,9 +167,9 @@ def register_editor_routes(app, services):
             return jsonify(error="Original subtitles not found"), 404
         try:
             with open(original_path, "r", encoding="utf-8-sig") as original_file:
-                normalized = services.serialize_srt(services.parse_srt(original_file.read()))
-            services.write_srt_atomic(current_path, normalized)
-            return jsonify(content=normalized, message="Original restored")
+                cues = services.parse_srt(original_file.read())
+            services.write_srt_atomic(current_path, services.serialize_srt(cues))
+            return jsonify(cues=cues, message="Original restored")
         except ValueError as error:
             services.safe_remove(current_path + ".tmp")
             return jsonify(error=str(error)), 400

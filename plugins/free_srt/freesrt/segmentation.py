@@ -156,6 +156,25 @@ def _choose_boundary(units: list[str], start: int, end: int, target: int) -> int
     )
 
 
+def split_text(text: str, ratio: float = 0.5) -> tuple[str, str, float] | None:
+    """Cut text in two at the most natural break point near ``ratio``.
+
+    Returns the trimmed left and right text and the grapheme ratio of the cut,
+    or ``None`` when no cut leaves text on both sides.
+    """
+
+    units = grapheme_units(str(text or "").replace("\r\n", "\n").strip())
+    if len(units) < 2:
+        return None
+    ratio = min(1.0, max(0.0, ratio)) if math.isfinite(ratio) else 0.5
+    boundary = _choose_boundary(units, 0, len(units) - 1, round(len(units) * ratio))
+    left_start, left_end = _trim_range(units, 0, boundary)
+    right_start, right_end = _trim_range(units, boundary, len(units))
+    if left_start == left_end or right_start == right_end:
+        return None
+    return "".join(units[left_start:left_end]), "".join(units[right_start:right_end]), boundary / len(units)
+
+
 def _trim_range(units: list[str], start: int, end: int) -> tuple[int, int]:
     while start < end and units[start].isspace():
         start += 1
@@ -480,6 +499,7 @@ __all__ = [
     "normalize_text",
     "segment_cue",
     "segment_cues",
+    "split_text",
     "whitespace_word_count",
     "wrap_text",
 ]

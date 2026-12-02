@@ -2,9 +2,9 @@
 
 import time
 
-from .subtitle_style import DEFAULT_SUBTITLE_FONT, normalize_subtitle_style
+from .subtitle_style import DEFAULT_SUBTITLE_FONT, DEFAULT_SUBTITLE_STYLE, normalize_subtitle_style
 from .compute import normalize_compute_mode, normalize_gpu_backend
-from .subtitles import parse_srt, serialize_srt
+from .subtitles import cues_from_json, validate_cues
 
 
 def normalize_preferences(payload, models_info, existing=None):
@@ -52,12 +52,9 @@ def normalize_preferences(payload, models_info, existing=None):
         style = payload["subtitle_style"]
         if not isinstance(style, dict):
             raise ValueError("รูปแบบคำบรรยายไม่ถูกต้อง")
-        normalized = normalize_subtitle_style(
-            style.get("font", DEFAULT_SUBTITLE_FONT), style.get("font_size", 36),
-            style.get("outline_width", 2), style.get("background", True),
-            style.get("shadow_depth", 0), style.get("position", "bottom"),
-            style.get("margin_v", 48),
-        )
+        normalized = normalize_subtitle_style(style.get("font", DEFAULT_SUBTITLE_FONT), **{
+            name: style[name] for name in DEFAULT_SUBTITLE_STYLE if name in style
+        })
         normalized["font"] = normalized.pop("font_key")
         result["subtitle_style"] = normalized
     return result
@@ -66,15 +63,14 @@ def normalize_preferences(payload, models_info, existing=None):
 def normalize_editor_backup(payload, models_info, now=None):
     if not isinstance(payload, dict):
         raise ValueError("ข้อมูลสำรองไม่ถูกต้อง")
-    content = str(payload.get("content", ""))
-    if len(content.encode("utf-8")) > 5 * 1024 * 1024:
+    cues = validate_cues(cues_from_json(payload.get("cues")))
+    if sum(len(cue["text"].encode("utf-8")) for cue in cues) > 5 * 1024 * 1024:
         raise ValueError("คำบรรยายมีขนาดใหญ่เกินไปสำหรับการสำรองอัตโนมัติ")
-    cues = parse_srt(content)
     backup = {
-        "version": 1,
+        "version": 2,
         "saved_at": int(time.time() if now is None else now),
         "input_name": str(payload.get("input_name") or "Subtitle Editor")[:255],
-        "content": serialize_srt(cues),
+        "cues": cues,
         "cue_count": len(cues),
         "dirty": bool(payload.get("dirty", True)),
     }

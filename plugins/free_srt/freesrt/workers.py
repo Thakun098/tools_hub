@@ -457,8 +457,8 @@ def video_render_worker(services, render_id, task_id, input_path, owns_input, fo
         services.ensure_render_capacity(services.OUTPUT_FOLDER, capacity_estimate)
         subtitle_filename = os.path.basename(subtitle_path or services.transcriptions[task_id]["srt_filename"])
         subtitle_filter = services.build_subtitle_filter(
-            subtitle_filename, font_key, font_size, outline_width,
-            background, shadow_depth, position, margin_v,
+            subtitle_filename, font_key, font_size, outline_width=outline_width,
+            background=background, shadow_depth=shadow_depth, position=position, margin_v=margin_v,
         )
         duration = max(float(capacity_estimate.duration_seconds), 0.001)
         with services.state_lock:

@@ -14,8 +14,9 @@ def register_video_routes(app, services):
     def video_options():
         return jsonify(
             default_font=services.DEFAULT_SUBTITLE_FONT,
-            default_font_size=36,
-            default_style={"outline_width": 2, "background": True, "shadow_depth": 0, "position": "bottom", "margin_v": 48},
+            default_font_size=services.DEFAULT_SUBTITLE_STYLE["font_size"],
+            default_style=services.DEFAULT_SUBTITLE_STYLE,
+            style_limits=services.SUBTITLE_STYLE_LIMITS,
             fonts=[{"key": key, **value} for key, value in services.SUBTITLE_FONTS.items()],
         )
 
@@ -93,11 +94,9 @@ def register_video_routes(app, services):
             form, files = services.read_request_form_files(request)
             font_key = form.get("font", services.DEFAULT_SUBTITLE_FONT)
             try:
-                style_options = services.normalize_subtitle_style(
-                    font_key, form.get("font_size", 36), form.get("outline_width", 2),
-                    form.get("background", "true"), form.get("shadow_depth", 0),
-                    form.get("position", "bottom"), form.get("margin_v", 48),
-                )
+                style_options = services.normalize_subtitle_style(font_key, **{
+                    name: form[name] for name in services.DEFAULT_SUBTITLE_STYLE if name in form
+                })
                 services.build_subtitle_filter("preview.srt", **style_options)
             except ValueError as error:
                 return fail_prestart(error, "invalid_subtitle_style")

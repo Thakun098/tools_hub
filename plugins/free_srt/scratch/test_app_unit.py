@@ -1,4 +1,5 @@
 import io
+import json
 import os
 from pathlib import Path
 import tempfile
@@ -359,9 +360,9 @@ class AppTestCase(unittest.TestCase):
         self.assertTrue(os.path.exists(app.PREFERENCES_PATH))
 
     def test_editor_backup_restores_validated_subtitles(self):
-        content = "1\n00:00:01,000 --> 00:00:03,000\nข้อความสำรอง\n"
+        cues = [{"start_ms": 1000, "end_ms": 3000, "text": "ข้อความสำรอง"}]
         saved = self.client.put("/api/editor-backup", json={
-            "content": content, "input_name": "งานที่ยังไม่เสร็จ.mp4", "dirty": True,
+            "cues": cues, "input_name": "งานที่ยังไม่เสร็จ.mp4", "dirty": True,
             "subtitle_style": {"font": "leelawadee-ui", "font_size": 36},
         })
         self.assertEqual(saved.status_code, 200)
@@ -373,8 +374,18 @@ class AppTestCase(unittest.TestCase):
         task_id = restored.get_json()["task_id"]
         self.assertEqual(app.transcriptions[task_id]["status"], "completed")
         self.assertFalse(app.transcriptions[task_id]["has_video"])
-        subtitle = self.client.get(f"/api/subtitles/{task_id}").get_json()["content"]
-        self.assertIn("ข้อความสำรอง", subtitle)
+        subtitle = self.client.get(f"/api/subtitles/{task_id}").get_json()
+        self.assertEqual(subtitle["cues"], cues)
+        self.assertEqual(subtitle["original_cues"], cues)
+
+    def test_editor_backup_restores_legacy_srt_content(self):
+        legacy = {"version": 1, "saved_at": 1, "input_name": "old", "cue_count": 1, "dirty": True,
+                  "content": "1\n00:00:01,000 --> 00:00:03,000\nข้อความเก่า\n"}
+        Path(app.EDITOR_BACKUP_PATH).write_text(json.dumps(legacy), encoding="utf-8")
+        restored = self.client.post("/api/editor-backup/restore")
+        self.assertEqual(restored.status_code, 200)
+        subtitle = self.client.get(f"/api/subtitles/{restored.get_json()['task_id']}").get_json()
+        self.assertEqual(subtitle["cues"], [{"start_ms": 1000, "end_ms": 3000, "text": "ข้อความเก่า"}])
 
     def test_eta_is_smoothed_and_internal_clock_is_private(self):
         job = {"_stage_started_at": 10, "_eta_smoothed": None, "eta_seconds": None}
@@ -403,20 +414,57 @@ class AppTestCase(unittest.TestCase):
 
     def test_editor_save_preserves_original_and_reset_restores_it(self):
         current, original, initial = self.seed_completed_subtitles()
-        edited = "1\n00:00:01,000 --> 00:00:03,500\nข้อความที่แก้แล้ว\n"
-        saved = self.client.put("/api/subtitles/editor", json={"content": edited})
+        edited = [{"start_ms": 1000, "end_ms": 3500, "text": "ข้อความที่แก้แล้ว"}]
+        saved = self.client.put("/api/subtitles/editor", json={"cues": edited})
         self.assertEqual(saved.status_code, 200)
+        self.assertEqual(saved.get_json()["cues"], edited)
         self.assertIn("ข้อความที่แก้แล้ว", Path(current).read_text(encoding="utf-8-sig"))
         self.assertEqual(Path(original).read_text(encoding="utf-8-sig"), initial)
         reset = self.client.post("/api/subtitles/editor/reset")
         self.assertEqual(reset.status_code, 200)
+        self.assertEqual(reset.get_json()["cues"], [{"start_ms": 1000, "end_ms": 3000, "text": "ข้อความเดิม"}])
         self.assertEqual(Path(current).read_text(encoding="utf-8-sig"), initial)
 
     def test_editor_rejects_invalid_srt_without_overwriting_file(self):
         current, _, initial = self.seed_completed_subtitles("invalid")
-        response = self.client.put("/api/subtitles/invalid", json={"content": "not srt"})
-        self.assertEqual(response.status_code, 400)
-        self.assertEqual(Path(current).read_text(encoding="utf-8-sig"), initial)
+        for cues in ("not cues", [{"start_ms": 3000, "end_ms": 1000, "text": "x"}], [{"start_ms": 0, "end_ms": 1, "text": " "}]):
+            response = self.client.put("/api/subtitles/invalid", json={"cues": cues})
+            self.assertEqual(response.status_code, 400)
+            self.assertEqual(Path(current).read_text(encoding="utf-8-sig"), initial)
+
+    def test_editor_save_drops_blank_lines_that_would_break_srt(self):
+        current, _, _ = self.seed_completed_subtitles("blank-lines")
+        saved = self.client.put("/api/subtitles/blank-lines", json={"cues": [
+            {"start_ms": 0, "end_ms": 1000, "text": "one\n\n2\n00:00:05,000 --> 00:00:06,000\nfake"},
+        ]})
+        self.assertEqual(saved.status_code, 200)
+        self.assertEqual(len(app.parse_srt(Path(current).read_text(encoding="utf-8-sig"))), 1)
+
+    def test_split_endpoint_returns_two_cues_at_thai_word_end(self):
+        text = "สุดท้ายตั้งรัธผ่านและกรอกยันยันอีกครั้งให้เหมือนกัน"
+        response = self.client.post("/api/cues/split", json={"cue": {"start_ms": 0, "end_ms": 4000, "text": text}})
+        self.assertEqual(response.status_code, 200)
+        first, second = response.get_json()["cues"]
+        self.assertEqual(first["text"] + second["text"], text)
+        self.assertEqual((first["start_ms"], first["end_ms"], second["end_ms"]), (0, second["start_ms"], 4000))
+
+    def test_split_endpoint_rejects_short_cue_and_bad_input(self):
+        short = self.client.post("/api/cues/split", json={"cue": {"start_ms": 0, "end_ms": 800, "text": "one two"}})
+        self.assertEqual(short.status_code, 400)
+        for body in ({"cue": "x"}, {"cue": {"start_ms": 0, "end_ms": 4000, "text": "a b"}, "ratio": "half"},
+                     {"cue": {"start_ms": 0, "end_ms": 4000, "text": "a b"}, "at_ms": 1.5}):
+            self.assertEqual(self.client.post("/api/cues/split", json=body).status_code, 400)
+
+    def test_check_endpoint_reports_issues_per_cue(self):
+        response = self.client.post("/api/cues/check", json={"cues": [
+            {"start_ms": 0, "end_ms": 2000, "text": "กำลัง"},
+            {"start_ms": 1000, "end_ms": 900, "text": ""},
+        ]})
+        self.assertEqual(response.status_code, 200)
+        first, second = response.get_json()["cues"]
+        self.assertEqual(first, {"display_length": 3, "issues": []})
+        self.assertEqual([issue["key"] for issue in second["issues"]], ["time", "overlap", "empty"])
+        self.assertEqual(self.client.post("/api/cues/check", json={"cues": {}}).status_code, 400)
 
     def test_editor_reset_rejects_invalid_original_without_overwriting_current(self):
         current, original, initial = self.seed_completed_subtitles("invalid-reset")
@@ -497,11 +545,11 @@ class AppTestCase(unittest.TestCase):
         self.assertNotIn("Test-ForbiddenCpuDll", build)
     def test_txt_export_uses_latest_edited_subtitles_without_timestamps(self):
         self.seed_completed_subtitles("txt-export")
-        edited = (
-            "1\n00:00:01,000 --> 00:00:03,500\nFirst line\nsecond line\n\n"
-            "2\n00:00:04,000 --> 00:00:05,000\nข้อความล่าสุด\n"
-        )
-        saved = self.client.put("/api/subtitles/txt-export", json={"content": edited})
+        edited = [
+            {"start_ms": 1000, "end_ms": 3500, "text": "First line\nsecond line"},
+            {"start_ms": 4000, "end_ms": 5000, "text": "ข้อความล่าสุด"},
+        ]
+        saved = self.client.put("/api/subtitles/txt-export", json={"cues": edited})
         self.assertEqual(saved.status_code, 200)
 
         exported = self.client.get("/api/download/txt-export/txt")
@@ -603,6 +651,9 @@ class AppTestCase(unittest.TestCase):
         self.assertEqual(payload["default_style"]["outline_width"], 2)
         self.assertTrue(payload["default_style"]["background"])
         self.assertEqual(payload["default_style"]["position"], "bottom")
+        self.assertEqual(payload["default_style"]["font_size"], 36)
+        self.assertEqual(payload["style_limits"]["outline_width"], {"min": 0, "max": 6})
+        self.assertEqual(payload["style_limits"]["margin_v"], {"min": 0, "max": 240})
         self.assertEqual(payload["fonts"][0]["family"], "Leelawadee UI")
         self.assertGreaterEqual(len(payload["fonts"]), 4)
 

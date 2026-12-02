@@ -12,9 +12,28 @@ SUBTITLE_FONTS = {
     "segoe-ui": {"label": "Segoe UI", "family": "Segoe UI", "css_stack": "'Segoe UI', sans-serif"},
     "arial": {"label": "Arial", "family": "Arial", "css_stack": "Arial, sans-serif"},
 }
+DEFAULT_SUBTITLE_STYLE = {
+    "font_size": 36, "outline_width": 2, "background": True,
+    "shadow_depth": 0, "position": "bottom", "margin_v": 48,
+}
+SUBTITLE_STYLE_LIMITS = {
+    "outline_width": {"min": 0, "max": 6},
+    "shadow_depth": {"min": 0, "max": 6},
+    "margin_v": {"min": 0, "max": 240},
+}
+_LIMIT_ERRORS = {
+    "outline_width": "ความหนาเส้นขอบต้องอยู่ระหว่าง {min} ถึง {max}",
+    "shadow_depth": "ความลึกเงาต้องอยู่ระหว่าง {min} ถึง {max}",
+    "margin_v": "ระยะห่างจากขอบต้องอยู่ระหว่าง {min} ถึง {max}",
+}
 
 
-def normalize_subtitle_style(font_key, font_size, outline_width=2, background=True, shadow_depth=0, position="bottom", margin_v=48):
+def normalize_subtitle_style(
+    font_key, font_size=DEFAULT_SUBTITLE_STYLE["font_size"],
+    outline_width=DEFAULT_SUBTITLE_STYLE["outline_width"], background=DEFAULT_SUBTITLE_STYLE["background"],
+    shadow_depth=DEFAULT_SUBTITLE_STYLE["shadow_depth"], position=DEFAULT_SUBTITLE_STYLE["position"],
+    margin_v=DEFAULT_SUBTITLE_STYLE["margin_v"],
+):
     if font_key not in SUBTITLE_FONTS:
         raise ValueError("ไม่รองรับฟอนต์คำบรรยายที่เลือก")
     try:
@@ -26,14 +45,12 @@ def normalize_subtitle_style(font_key, font_size, outline_width=2, background=Tr
         raise ValueError("ค่ารูปแบบคำบรรยายต้องเป็นตัวเลข") from error
     if not (math.isfinite(font_size) and font_size > 0):
         raise ValueError("ขนาดตัวอักษรต้องมากกว่า 0")
-    if not 0 <= outline_width <= 6:
-        raise ValueError("ความหนาเส้นขอบต้องอยู่ระหว่าง 0 ถึง 6")
-    if not 0 <= shadow_depth <= 6:
-        raise ValueError("ความลึกเงาต้องอยู่ระหว่าง 0 ถึง 6")
+    for name, value in (("outline_width", outline_width), ("shadow_depth", shadow_depth), ("margin_v", margin_v)):
+        limits = SUBTITLE_STYLE_LIMITS[name]
+        if not limits["min"] <= value <= limits["max"]:
+            raise ValueError(_LIMIT_ERRORS[name].format(**limits))
     if position not in {"top", "middle", "bottom"}:
         raise ValueError("ตำแหน่งคำบรรยายไม่ถูกต้อง")
-    if not 0 <= margin_v <= 240:
-        raise ValueError("ระยะห่างจากขอบต้องอยู่ระหว่าง 0 ถึง 240")
     if isinstance(background, str):
         background = background.strip().lower() in {"1", "true", "yes", "on"}
     else:
@@ -49,10 +66,10 @@ def format_ass_number(value):
     return f"{value:.2f}".rstrip("0").rstrip(".")
 
 
-def build_subtitle_filter(srt_filename, font_key, font_size, outline_width=2, background=True, shadow_depth=0, position="bottom", margin_v=48):
+def build_subtitle_filter(srt_filename, font_key, font_size, **style):
     if os.path.basename(srt_filename) != srt_filename or not re.fullmatch(r"[A-Za-z0-9._-]+", srt_filename):
         raise ValueError("Invalid subtitle filename")
-    options = normalize_subtitle_style(font_key, font_size, outline_width, background, shadow_depth, position, margin_v)
+    options = normalize_subtitle_style(font_key, font_size, **style)
     font = SUBTITLE_FONTS[font_key]
     alignment = {"bottom": 2, "middle": 10, "top": 6}[options["position"]]
     border_style = 3 if options["background"] else 1
