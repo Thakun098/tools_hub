@@ -1,3 +1,10 @@
+## 2026-12-02 — FreeSRT 4.3.0
+
+- GPU runtime panel shows a status chip and progress bar: installing, ready, installed but not working, failed, cancelled, or no download for this version.
+- Vulkan runtime (AMD, Intel, NVIDIA) now auto-installs from the `Thakun098/freesrt-runtimes` GitHub release, checked by SHA-256.
+- Model and GPU runtime installs moved into one installers module with a shared cancellable download loop.
+- Job reservations and the shared prestart lifecycle moved into `JobRegistry` and one prestart module used by both transcription and video render routes. HTTP responses are unchanged.
+
 ## 2026-12-02 — FreeSRT Runtime ownership migration
 
 - Consolidated standalone and Hub construction around a normally imported `Runtime` and removed the temporary UUID module clone paths.
