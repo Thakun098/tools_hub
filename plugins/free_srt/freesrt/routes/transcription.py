@@ -4,15 +4,12 @@ import os
 import threading
 
 from flask import jsonify, render_template, request
-from werkzeug.exceptions import BadRequest, ClientDisconnected
 
 from . import json_object_body
+from .prestart import Prestart
 from ..compute import GPU_BACKENDS_INFO, normalize_compute_mode, normalize_gpu_backend
-from ..diagnostics import redact_diagnostic
-from ..files import safe_media_extension, safe_remove
-from ..jobs import (
-    JobCancelled, ReservationError, check_cancelled, read_request_form_files, save_upload_cancellable,
-)
+from ..files import safe_media_extension
+from ..jobs import JobCancelled, read_request_form_files, save_upload_cancellable
 from ..model_catalog import MODELS_INFO
 from ..processes import terminate_process_tree
 from ..runtime_ops import select_local_media_file
@@ -145,55 +142,42 @@ def register_transcription_routes(app, runtime):
     @app.route("/api/transcribe", methods=["POST"])
     def start_transcription():
         task_id = request.args.get("task_id") or request.headers.get("X-FreeSRT-Job-ID")
-        try:
-            job = runtime.jobs.claim("transcription", task_id)
-        except ReservationError as error:
-            return jsonify(error={"code": error.code, "message": str(error)}), error.http_status
+        prestart, refused = Prestart.claim(
+            runtime.jobs, "transcription", task_id, id_key="task_id", default_code="preflight_failed",
+        )
+        if refused:
+            return refused
+        job = prestart.job
 
-        input_path = None
-        owns_input = False
-
-        def fail_prestart(message, code="preflight_failed", http_status=400):
-            if owns_input:
-                safe_remove(input_path)
-            safe_message = redact_diagnostic(message, job)
-            runtime.jobs.finish_prestart(job, "failed", safe_message)
-            return jsonify(error=safe_message, code=code, task_id=task_id), http_status
-
-        def cancel_disconnected_request():
-            if owns_input:
-                safe_remove(input_path)
-            runtime.jobs.finish_prestart(job, "cancelled")
-            return jsonify(task_id=task_id, status="cancelled"), 409
-
-        try:
-            check_cancelled(job)
+        def body():
+            prestart.check()
             if runtime.jobs.is_busy(exclude_transcription=task_id):
-                return fail_prestart("Another processing job is active.", "transcription_busy", 409)
+                return prestart.fail("Another processing job is active.", "transcription_busy", 409)
             try:
                 runtime.ensure_upload_capacity(request.content_length)
             except ValueError as error:
-                return fail_prestart(error, "upload_too_large", 413)
+                return prestart.fail(error, "upload_too_large", 413)
 
             form, files = read_request_form_files(request)
             selection_id = form.get("selection_id")
             uploaded_file = files.get("file")
             if bool(selection_id) == bool(uploaded_file and uploaded_file.filename):
-                return fail_prestart("Choose exactly one input source.", "invalid_source")
+                return prestart.fail("Choose exactly one input source.", "invalid_source")
 
-            display_name = None
+            owns_input = False
             if selection_id:
                 input_path = runtime.jobs.selection_path(selection_id, consume=True)
                 if not input_path:
-                    return fail_prestart("Local file selection expired.", "selection_expired", 404)
+                    return prestart.fail("Local file selection expired.", "selection_expired", 404)
                 display_name = os.path.basename(input_path)
             elif uploaded_file and uploaded_file.filename:
                 extension = safe_media_extension(uploaded_file.filename)
                 input_path = os.path.join(runtime.UPLOAD_FOLDER, f"{task_id}_orig{extension}")
                 owns_input = True
+                prestart.own(input_path)
                 display_name = uploaded_file.filename
             else:
-                return fail_prestart("No input file was selected.", "invalid_source")
+                return prestart.fail("No input file was selected.", "invalid_source")
             runtime.jobs.update(
                 job,
                 _source_path=input_path if not owns_input else None,
@@ -203,17 +187,14 @@ def register_transcription_routes(app, runtime):
 
             if owns_input:
                 try:
-                    save_upload_cancellable(
-                        uploaded_file, input_path, job, JobCancelled,
-                    )
+                    save_upload_cancellable(uploaded_file, input_path, job, JobCancelled)
                 except OSError as error:
-                    return fail_prestart(error, "upload_failed", 507)
+                    return prestart.fail(error, "upload_failed", 507)
 
-            check_cancelled(job)
-            runtime.jobs.set_prestart_status(job, "preflighting")
+            prestart.preflighting()
             media_info = runtime.probe_media(input_path, job=job)
             runtime.runtime_preflight(job=job)
-            check_cancelled(job)
+            prestart.check()
 
             model = form.get("model", "ggml-large-v3-turbo.bin")
             language = form.get("language", "auto")
@@ -221,39 +202,32 @@ def register_transcription_routes(app, runtime):
                 compute_mode = normalize_compute_mode(form.get("compute_mode", "cpu"))
                 gpu_backend = normalize_gpu_backend(form.get("gpu_backend", "auto"))
             except ValueError as error:
-                return fail_prestart(error, "invalid_compute")
+                return prestart.fail(error, "invalid_compute")
             if not runtime.has_model(model):
-                return fail_prestart("The selected model is not ready.", "model_not_ready")
+                return prestart.fail("The selected model is not ready.", "model_not_ready")
             try:
                 threads = int(form.get("threads") or os.cpu_count() or 4)
             except ValueError:
-                return fail_prestart("CPU threads must be a number.", "invalid_threads")
+                return prestart.fail("CPU threads must be a number.", "invalid_threads")
             threads = max(1, min(64, threads))
             selected_backend = runtime.resolve_compute_backend(compute_mode, gpu_backend)
-            runtime.jobs.commit(
-                job,
-                status="queued", progress=0, eta_seconds=None, logs=["Job queued"],
+            return prestart.launch(
+                transcription_worker,
+                (runtime, task_id, input_path, model, language, threads, owns_input),
+                progress=0, eta_seconds=None, logs=["Job queued"],
                 input_name=display_name, has_video=media_info["has_video"],
                 _duration_seconds=media_info["duration_seconds"], compute_mode=compute_mode,
                 gpu_backend=gpu_backend, compute_backend=selected_backend,
                 used_cpu_fallback=False, fallback_reason=None, _compute_backend=selected_backend,
             )
-            threading.Thread(
-                target=transcription_worker,
-                args=(runtime, task_id, input_path, model, language, threads, owns_input), daemon=True,
-            ).start()
-            return jsonify(task_id=task_id, status="queued")
-        except JobCancelled:
-            if owns_input:
-                safe_remove(input_path)
-            runtime.jobs.finish_prestart(job, "cancelled")
-            return jsonify(task_id=task_id, status="cancelled"), 409
-        except ClientDisconnected:
-            return cancel_disconnected_request()
-        except BadRequest as error:
-            return fail_prestart(error, "request_parse_failed", 400)
-        except (ValueError, RuntimeError) as error:
-            return fail_prestart(error)
+
+        def classify(error):
+            if isinstance(error, (ValueError, RuntimeError)):
+                return "preflight_failed", 400
+            return None
+
+        return prestart.run(body, classify)
+
     @app.route("/api/transcribe/<task_id>/cancel", methods=["POST"])
     def cancel_transcription(task_id):
         status, process = runtime.jobs.cancel("transcription", task_id)
