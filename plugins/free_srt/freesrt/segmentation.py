@@ -58,6 +58,10 @@ def normalize_text(text: str) -> str:
     return re.sub(r"\s+", " ", str(text or "").replace("\r\n", "\n")).strip()
 
 
+def _is_regional_indicator(char: str) -> bool:
+    return "\U0001F1E6" <= char <= "\U0001F1FF"
+
+
 def grapheme_units(text: str) -> list[str]:
     """Return a dependency-free approximation of Unicode grapheme clusters."""
 
@@ -75,6 +79,7 @@ def grapheme_units(text: str) -> list[str]:
             or char in _SPACING_MARKS
             or char == "\u200d"
             or previous.endswith("\u200d")
+            or (_is_regional_indicator(char) and len(previous) == 1 and _is_regional_indicator(previous))
         ):
             clusters[-1] += char
         else:

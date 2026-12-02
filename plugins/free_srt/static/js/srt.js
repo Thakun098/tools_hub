@@ -31,6 +31,15 @@ export function parseSrt(content) {
 }
 
 
+// Must match SegmentationConfig in freesrt/segmentation.py (checked by scratch/test_cue_rule_parity.*).
+export const CUE_LIMITS = Object.freeze({
+  max_line_chars: 35,
+  max_lines: 2,
+  max_cue_chars: 70,
+  hard_max_duration_ms: 7000,
+  max_chars_per_second: 20,
+});
+
 export function displayUnits(text) {
   const source = String(text || '');
   if (globalThis.Intl?.Segmenter) {

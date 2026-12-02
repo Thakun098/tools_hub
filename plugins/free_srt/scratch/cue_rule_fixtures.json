@@ -1,0 +1,35 @@
+{
+  "limits": {
+    "max_line_chars": 35,
+    "max_lines": 2,
+    "max_cue_chars": 70,
+    "hard_max_duration_ms": 7000,
+    "max_chars_per_second": 20
+  },
+  "graphemes": [
+    {"name": "ascii", "text": "abc", "units": ["a", "b", "c"]},
+    {"name": "thai sara am", "text": "กำ", "units": ["กำ"]},
+    {"name": "thai tone mark and vowel", "text": "น้ำใจ", "units": ["น้ำ", "ใ", "จ"]},
+    {"name": "combining accent", "text": "éa", "units": ["é", "a"]},
+    {"name": "variation selector", "text": "❤️!", "units": ["❤️", "!"]},
+    {"name": "skin tone modifier", "text": "👍🏽", "units": ["👍🏽"]},
+    {"name": "zwj family", "text": "👨‍👩‍👧", "units": ["👨‍👩‍👧"]},
+    {"name": "keycap", "text": "1️⃣", "units": ["1️⃣"]},
+    {"name": "thai flag", "text": "🇹🇭", "units": ["🇹🇭"]},
+    {"name": "two flags", "text": "🇹🇭🇯🇵", "units": ["🇹🇭", "🇯🇵"]}
+  ],
+  "display_length": [
+    {"text": "", "length": 0},
+    {"text": "a b\nc", "length": 3},
+    {"text": "กำ น้ำ", "length": 2},
+    {"text": "🇹🇭 ไทย", "length": 4}
+  ],
+  "timestamps": [
+    {"ms": 0, "text": "00:00:00,000"},
+    {"ms": 1, "text": "00:00:00,001"},
+    {"ms": 61001, "text": "00:01:01,001"},
+    {"ms": 3723004, "text": "01:02:03,004"},
+    {"ms": 360000000, "text": "100:00:00,000"}
+  ],
+  "invalid_timestamps": ["00:60:00,000", "00:00:60,000", "00:00:00,00", "aa:00:00,000"]
+}
