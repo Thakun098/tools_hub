@@ -47,6 +47,13 @@ class SegmentationTestCase(unittest.TestCase):
         self.assertTrue(any(issue["code"] == "SEGMENTATION_UNRESOLVED" for issue in result.issues))
         self.assertTrue(result.cues[0]["text"])
 
+    def test_spaces_near_the_end_leave_room_for_every_fragment(self):
+        source = "aaaa a a"
+        result = segment_cues([{"start_ms": 0, "end_ms": 42_000, "text": source}], language="en")
+        self.assertTrue(all(cue["text"] for cue in result.cues))
+        self.assertEqual("".join("".join(cue["text"].split()) for cue in result.cues), "aaaaaa")
+        self.assertFalse(any(issue["code"] == "SEGMENTATION_TEXT_MISMATCH" for issue in result.issues))
+
     def test_round_trip_is_idempotent(self):
         source = "A long sentence, with punctuation, that should wrap cleanly across subtitle lines."
         first = segment_cues([{"start_ms": 0, "end_ms": 5_000, "text": source}], language="en")

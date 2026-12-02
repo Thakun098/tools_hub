@@ -320,25 +320,22 @@ def _balanced_ranges(units: list[str], count: int) -> list[tuple[int, int]]:
 
     if count <= 1:
         return [(0, len(units))] if units else []
-    count = min(count, len(units))
+    non_space_after = [0] * (len(units) + 1)
+    for index in range(len(units) - 1, -1, -1):
+        non_space_after[index] = non_space_after[index + 1] + (not units[index].isspace())
+    count = min(count, non_space_after[0])
     ranges: list[tuple[int, int]] = []
-    start = 0
+    start, _ = _trim_range(units, 0, len(units))
     for part in range(1, count):
         target = round(len(units) * part / count)
         remaining_parts = count - part
         min_end = start + 1
         max_end = len(units) - remaining_parts
         end = _choose_boundary(units, min_end - 1, max_end, max(min_end, target))
-        end = max(min_end, min(end, max_end))
-        left_start, left_end = _trim_range(units, start, end)
-        if left_start == left_end:
-            end = min(max_end, start + 1)
-            left_start, left_end = _trim_range(units, start, end)
-        if left_start < left_end:
-            ranges.append((left_start, left_end))
-        start = end
-        while start < len(units) and units[start].isspace():
-            start += 1
+        while non_space_after[end] < remaining_parts:
+            end -= 1
+        ranges.append(_trim_range(units, start, end))
+        start, _ = _trim_range(units, end, len(units))
     final_start, final_end = _trim_range(units, start, len(units))
     if final_start < final_end:
         ranges.append((final_start, final_end))
