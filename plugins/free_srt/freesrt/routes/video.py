@@ -6,16 +6,13 @@ import threading
 import uuid
 
 from flask import jsonify, request, send_file
-from werkzeug.exceptions import BadRequest, ClientDisconnected
 
 from ..capacity import RenderCapacityError, estimate_render_capacity, ensure_render_capacity
-from ..diagnostics import redact_diagnostic
-from ..files import safe_media_extension, safe_remove
-from ..jobs import (
-    JobCancelled, ReservationError, check_cancelled, read_request_form_files, save_upload_cancellable,
-)
+from ..files import safe_media_extension
+from ..jobs import JobCancelled, read_request_form_files, save_upload_cancellable
 from ..processes import terminate_process_tree
 from ..workers import video_render_worker
+from .prestart import Prestart
 from ..subtitle_style import DEFAULT_SUBTITLE_FONT, SUBTITLE_FONTS, build_subtitle_filter, normalize_subtitle_style
 
 
@@ -52,43 +49,29 @@ def register_video_routes(app, runtime):
     @app.route("/api/video-render/<task_id>", methods=["POST"])
     def start_video_render(task_id):
         render_id = request.args.get("render_id") or request.headers.get("X-FreeSRT-Job-ID")
-        try:
-            job = runtime.jobs.claim("video_render", render_id, parent_task_id=task_id)
-        except ReservationError as error:
-            return jsonify(error={"code": error.code, "message": str(error)}), error.http_status
-
-        source_path = None
-        owns_input = False
+        prestart, refused = Prestart.claim(
+            runtime.jobs, "video_render", render_id, parent_task_id=task_id,
+            id_key="render_id", default_code="render_preflight_failed",
+        )
+        if refused:
+            return refused
+        job = prestart.job
         subtitle_path = os.path.join(runtime.OUTPUT_FOLDER, f"{render_id}.render.srt")
+        prestart.own(subtitle_path)
 
-        def fail_prestart(message, code="render_preflight_failed", http_status=400):
-            if owns_input:
-                safe_remove(source_path)
-            safe_remove(subtitle_path)
-            safe_message = redact_diagnostic(message, job)
-            runtime.jobs.finish_prestart(job, "failed", safe_message)
-            return jsonify(error=safe_message, code=code, render_id=render_id), http_status
-
-        def cancel_disconnected_request():
-            if owns_input:
-                safe_remove(source_path)
-            safe_remove(subtitle_path)
-            runtime.jobs.finish_prestart(job, "cancelled")
-            return jsonify(render_id=render_id, status="cancelled"), 409
-
-        try:
-            check_cancelled(job)
+        def body():
+            prestart.check()
             task = runtime.jobs.completed_transcription(task_id)
             if not task:
-                return fail_prestart("Subtitle job is not ready for rendering.", "task_not_ready", 404)
+                return prestart.fail("Subtitle job is not ready for rendering.", "task_not_ready", 404)
             if not task.get("has_video"):
-                return fail_prestart("This job has no video track.", "video_required")
+                return prestart.fail("This job has no video track.", "video_required")
             if runtime.jobs.is_busy(exclude_render=render_id):
-                return fail_prestart("Another processing job is active.", "render_busy", 409)
+                return prestart.fail("Another processing job is active.", "render_busy", 409)
             try:
                 runtime.ensure_upload_capacity(request.content_length)
             except ValueError as error:
-                return fail_prestart(error, "upload_too_large", 413)
+                return prestart.fail(error, "upload_too_large", 413)
 
             form, files = read_request_form_files(request)
             font_key = form.get("font", DEFAULT_SUBTITLE_FONT)
@@ -100,7 +83,7 @@ def register_video_routes(app, runtime):
                 )
                 build_subtitle_filter("preview.srt", **style_options)
             except ValueError as error:
-                return fail_prestart(error, "invalid_subtitle_style")
+                return prestart.fail(error, "invalid_subtitle_style")
 
             uploaded_file = files.get("file")
             source_path = task.get("_source_path")
@@ -109,9 +92,10 @@ def register_video_routes(app, runtime):
             if owns_input:
                 extension = safe_media_extension(uploaded_file.filename)
                 source_path = os.path.join(runtime.UPLOAD_FOLDER, f"{render_id}_render_input{extension}")
+                prestart.own(source_path)
                 input_name = uploaded_file.filename
             if not source_path:
-                return fail_prestart("Select the source video again before rendering.", "source_required")
+                return prestart.fail("Select the source video again before rendering.", "source_required")
             runtime.jobs.update(
                 job,
                 font=font_key, font_size=style_options["font_size"],
@@ -125,18 +109,15 @@ def register_video_routes(app, runtime):
             )
 
             if owns_input:
-                save_upload_cancellable(
-                    uploaded_file, source_path, job, JobCancelled,
-                )
-            check_cancelled(job)
-            runtime.jobs.set_prestart_status(job, "preflighting")
+                save_upload_cancellable(uploaded_file, source_path, job, JobCancelled)
+            prestart.preflighting()
             shutil.copyfile(
                 os.path.join(runtime.OUTPUT_FOLDER, task["srt_filename"]), subtitle_path,
             )
-            check_cancelled(job)
+            prestart.check()
             media_info = runtime.probe_media(source_path, job=job)
             if not media_info["has_video"]:
-                return fail_prestart("The selected file has no video track.", "video_required")
+                return prestart.fail("The selected file has no video track.", "video_required")
             estimate = estimate_render_capacity(
                 os.path.getsize(source_path), media_info.get("duration_seconds"),
                 media_info.get("width"), media_info.get("height"),
@@ -144,28 +125,20 @@ def register_video_routes(app, runtime):
             ensure_render_capacity(runtime.OUTPUT_FOLDER, estimate)
             runtime.jobs.update(job, _capacity_estimate=estimate, capacity=estimate.public_state())
             runtime.runtime_preflight(job=job)
-            runtime.jobs.commit(job, status="queued", log="Video render queued")
-            threading.Thread(
-                target=video_render_worker,
-                args=(runtime, render_id, task_id, source_path, owns_input),
-                kwargs=style_options, daemon=True,
-            ).start()
-            return jsonify(render_id=render_id, status="queued")
-        except JobCancelled:
-            if owns_input:
-                safe_remove(source_path)
-            safe_remove(subtitle_path)
-            runtime.jobs.finish_prestart(job, "cancelled")
-            return jsonify(render_id=render_id, status="cancelled"), 409
-        except ClientDisconnected:
-            return cancel_disconnected_request()
-        except BadRequest as error:
-            return fail_prestart(error, "request_parse_failed", 400)
-        except RenderCapacityError as error:
-            http_status = 507 if error.code == "render_capacity_insufficient" else 400
-            return fail_prestart(error, error.code, http_status)
-        except (OSError, ValueError, RuntimeError) as error:
-            return fail_prestart(error)
+            return prestart.launch(
+                video_render_worker, (runtime, render_id, task_id, source_path, owns_input),
+                style_options, log="Video render queued",
+            )
+
+        def classify(error):
+            if isinstance(error, RenderCapacityError):
+                return error.code, 507 if error.code == "render_capacity_insufficient" else 400
+            if isinstance(error, (OSError, ValueError, RuntimeError)):
+                return "render_preflight_failed", 400
+            return None
+
+        return prestart.run(body, classify)
+
     @app.route("/api/video-render/status/<render_id>")
     def get_video_render_status(render_id):
         job = runtime.jobs.snapshot("video_render", render_id)

@@ -887,7 +887,7 @@ class AppTestCase(unittest.TestCase):
 
                 def disconnect(_request):
                     if cancel_during_parse:
-                        jobs.request_cancel(self.runtime.jobs.transcriptions, self.runtime.jobs.lock, task_id)
+                        self.runtime.jobs.cancel("transcription", task_id)
                     raise ClientDisconnected()
 
                 with patch("toolshub_free_srt.routes.transcription.read_request_form_files", side_effect=disconnect), \
@@ -915,7 +915,7 @@ class AppTestCase(unittest.TestCase):
 
                 def disconnect(_request):
                     if cancel_during_parse:
-                        jobs.request_cancel(self.runtime.jobs.video_renders, self.runtime.jobs.lock, render_id)
+                        self.runtime.jobs.cancel("video_render", render_id)
                     raise ClientDisconnected()
 
                 with patch("toolshub_free_srt.routes.video.read_request_form_files", side_effect=disconnect), \
