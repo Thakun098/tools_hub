@@ -12,6 +12,15 @@ import time
 import uuid
 
 
+class JobCancelled(Exception):
+    """Raised when an in-flight operation observes its cancellation token."""
+
+
+def check_cancelled(job):
+    if job["_cancel_event"].is_set():
+        raise JobCancelled()
+
+
 TERMINAL_STATUSES = frozenset({"completed", "failed", "cancelled"})
 RESERVATION_TTL_SECONDS = 5 * 60
 

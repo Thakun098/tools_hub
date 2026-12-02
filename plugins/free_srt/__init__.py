@@ -8,7 +8,7 @@ from hub.plugin_loader import PluginRegistration
 
 from toolshub_free_srt.app_factory import (
     build_runtime_config,
-    create_runtime_context,
+    create_runtime,
     register_routes,
 )
 
@@ -23,7 +23,7 @@ def register(plugin_dir, manifest, hub_paths):
         output_root=hub_paths.plugin_outputs(manifest["id"]),
         url_prefix=manifest["url_prefix"],
     )
-    runtime = create_runtime_context(runtime_config)
+    runtime = create_runtime(runtime_config)
     blueprint = Blueprint(
         "free_srt_plugin",
         __name__,

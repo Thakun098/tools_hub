@@ -81,7 +81,7 @@ Extract `toolshub-plugin-free_srt-<version>.zip` into the portable Tools Hub `pl
 
 ## โครงสร้างโค้ด
 
-`app.py` เป็น portable entry point และ compatibility façade โดยรองรับ `create_app(config)` และ isolated runtime modules สำหรับ Hub ขณะเดียวกันยัง export module-level `app` และชื่อฟังก์ชันเดิมที่ tests/launcher ใช้งาน ส่วน implementation แบ่งตามหน้าที่ดังนี้:
+`app.py` เป็น standalone entry point ที่ยัง export `app` และ `create_app(config)` สำหรับ launcher เดิม ส่วน Hub สร้าง `Runtime` ผ่าน factory เดียวกันภายใต้ namespace `toolshub_free_srt` ทั้งสองทางสร้าง Runtime ปกติหนึ่งตัวต่อแอป โดยเก็บ paths, binaries และสถานะไว้ใน instance นั้น ไม่โหลด app module ซ้ำ ส่วน implementation แบ่งตามหน้าที่ดังนี้:
 
 - `freesrt/workers.py` — model download, FFmpeg conversion, whisper.cpp transcription และ video rendering
 - `freesrt/routes/transcription.py` — model, local-file selection, transcription และ diagnostics endpoints

@@ -1,7 +1,6 @@
 import json
 import logging
 import os
-import sys
 import tempfile
 import unittest
 import uuid
@@ -44,11 +43,7 @@ class ApiRobustnessProperties(unittest.TestCase):
         )
         cls.app = create_app({"TESTING": True, "PROPAGATE_EXCEPTIONS": False, "HUB_PATHS": paths})
         cls.client = cls.app.test_client()
-        cls.srt_runtime = next(
-            module for name, module in sys.modules.items()
-            if name.startswith("toolshub_plugins.free_srt.runtime_")
-            and getattr(module, "OUTPUT_FOLDER", "").startswith(cls.runtime_root)
-        )
+        cls.srt_runtime = cls.app.extensions["plugin_runtimes"]["free_srt"]
 
     def send(self, method, url, payload):
         return self.client.open(url, method=method, data=json.dumps(payload), content_type="application/json")

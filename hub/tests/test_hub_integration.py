@@ -54,6 +54,14 @@ class HubIntegrationTest(unittest.TestCase):
         )
         self.assertEqual(response.status_code, 200)
         self.assertTrue(self.client.get("/srt/api/editor-backup").get_json()["available"])
+        plugin_runtime = self.app.extensions["plugin_runtimes"]["free_srt"]
+        runtime = plugin_runtime
+        restored = self.client.post("/srt/api/editor-backup/restore")
+        self.assertEqual(restored.status_code, 200)
+        task_id = restored.get_json()["task_id"]
+        self.assertEqual(runtime.transcriptions[task_id]["status"], "completed")
+        self.assertIsNone(runtime.transcriptions[task_id]["_source_path"])
+        self.assertTrue(os.path.exists(os.path.join(runtime.OUTPUT_FOLDER, f"{task_id}.srt")))
         self.assertEqual(self.client.delete("/srt/api/editor-backup").status_code, 200)
         self.assertFalse(self.client.get("/srt/api/editor-backup").get_json()["available"])
 

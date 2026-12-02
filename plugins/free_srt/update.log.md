@@ -1,3 +1,16 @@
+## 2026-12-02 — FreeSRT Runtime ownership migration
+
+- Consolidated standalone and Hub construction around a normally imported `Runtime` and removed the temporary UUID module clone paths.
+- Kept paths, executable choices, job registries, state locks, and stateful worker entry points on the Runtime. Routes and workers now receive that instance directly; stateless cancellation, process, file, diagnostic, settings, and subtitle helpers use their owning modules.
+- Preserved `from app import app`, `create_app(config)`, existing configuration keys, `freesrt` imports, Hub's `/srt` prefix, and separate writable roots per Hub instance.
+- Added the PyInstaller package-path hook required for `toolshub_free_srt` compatibility imports in the portable build.
+
+## 2026-12-02 — Explicit editor Runtime
+
+- Added a regular per-app `Runtime` that owns writable roots, the shared state lock, and job/local-selection registries; legacy module names point to those same objects during the remaining migration.
+- Routed subtitle editing, reset, and backup recovery through the explicit Runtime so restored jobs are visible through the instance's shared transcription registry.
+- Kept backup recovery source-free and preserved backend SRT validation and atomic writes.
+
 ## 2026-08-07 - Atomic Tools Hub registration
 
 - Changed the Hub adapter to return a side-effect-free `PluginRegistration`; the Hub loader now preflights and commits its Blueprint atomically.

@@ -1,9 +1,9 @@
 """Factory helpers used by the Tools Hub adapter."""
 
-import importlib.util
 import os
-import sys
-import uuid
+from flask import Flask
+
+from toolshub_free_srt.runtime import Runtime
 
 
 def build_runtime_config(**values):
@@ -20,22 +20,48 @@ def build_runtime_config(**values):
     }
 
 
-def create_runtime_context(config):
-    """Load app.py under an isolated module name and inject its path config."""
-    plugin_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    app_path = os.path.join(plugin_dir, "app.py")
-    module_name = f"toolshub_plugins.free_srt.runtime_{uuid.uuid4().hex}"
-    spec = importlib.util.spec_from_file_location(module_name, app_path)
-    module = importlib.util.module_from_spec(spec)
-    module._FREESRT_BOOT_CONFIG = dict(config)
-    sys.modules[module_name] = module
-    try:
-        spec.loader.exec_module(module)
-    except Exception:
-        sys.modules.pop(module_name, None)
-        raise
-    return module
+def create_runtime(config):
+    """Construct the per-app Runtime from the public path configuration."""
+    config = dict(config or {})
+    app_dir = os.path.abspath(config.get("APP_DIR", os.getcwd()))
+    resource_dir = os.path.abspath(config.get("RESOURCE_DIR", os.getcwd()))
+    data_dir = os.path.abspath(config.get("DATA_FOLDER", os.path.join(app_dir, "data")))
+    runtime = Runtime(
+        app_dir=app_dir,
+        resource_dir=resource_dir,
+        upload_folder=config.get("UPLOAD_FOLDER", os.path.join(app_dir, "uploads")),
+        model_folder=config.get("MODEL_FOLDER", os.path.join(app_dir, "models")),
+        output_folder=config.get("OUTPUT_FOLDER", os.path.join(app_dir, "outputs")),
+        data_folder=data_dir,
+        glossary_path=os.path.join(data_dir, "glossary.json"),
+        preferences_path=os.path.join(data_dir, "preferences.json"),
+        editor_backup_path=os.path.join(data_dir, "editor-backup.json"),
+        gpu_runtime_folder=config.get("GPU_RUNTIME_FOLDER", os.path.join(app_dir, "gpu-runtimes")),
+        url_prefix=config.get("URL_PREFIX", ""),
+    )
+    for folder in (runtime.UPLOAD_FOLDER, runtime.MODEL_FOLDER, runtime.OUTPUT_FOLDER, runtime.DATA_FOLDER, runtime.GPU_RUNTIME_FOLDER):
+        os.makedirs(folder, exist_ok=True)
+    return runtime
 
 
 def register_routes(target, runtime):
-    runtime.register_routes(target, runtime, runtime.URL_PREFIX)
+    from toolshub_free_srt.routes.transcription import register_transcription_routes
+    from toolshub_free_srt.routes.video import register_video_routes
+    from toolshub_free_srt.routes.editor import register_editor_routes
+
+    register_transcription_routes(target, runtime)
+    register_video_routes(target, runtime)
+    register_editor_routes(target, runtime)
+
+
+def create_runtime_app(config, *, name):
+    runtime = create_runtime(config)
+    app = Flask(
+        name,
+        template_folder=os.path.join(runtime.RESOURCE_DIR, "templates"),
+        static_folder=os.path.join(runtime.RESOURCE_DIR, "static"),
+        static_url_path=(runtime.URL_PREFIX + "/static") if runtime.URL_PREFIX else "/static",
+    )
+    register_routes(app, runtime)
+    app.extensions["free_srt_runtime"] = runtime
+    return app
