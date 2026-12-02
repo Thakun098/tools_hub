@@ -1,3 +1,4 @@
+import time
 import unittest
 
 from freesrt.segmentation import (
@@ -5,6 +6,7 @@ from freesrt.segmentation import (
     display_length,
     grapheme_units,
     segment_cues,
+    split_text,
     wrap_text,
 )
 
@@ -160,6 +162,22 @@ class SegmentationTestCase(unittest.TestCase):
     def test_thai_sara_am_is_one_display_grapheme(self):
         self.assertEqual(grapheme_units("\u0e01\u0e33"), ["\u0e01\u0e33"])
         self.assertEqual(display_length("\u0e01\u0e33"), 1)
+
+    def test_long_thai_text_splits_and_segments_in_linear_time(self):
+        split_text("\u0e44\u0e17\u0e22")  # load the word dictionary outside the timed calls
+        source = "\u0e44\u0e17\u0e22\u0e44\u0e21\u0e48\u0e21\u0e35\u0e0a\u0e48\u0e2d\u0e07\u0e27\u0e48\u0e32\u0e07\u0e01\u0e33\u0e25\u0e31\u0e07\u0e17\u0e14\u0e2a\u0e2d\u0e1a\u0e2a\u0e23\u0e30\u0e41\u0e25\u0e30\u0e27\u0e23\u0e23\u0e13\u0e22\u0e38\u0e01\u0e15\u0e4c" * 200
+
+        started = time.perf_counter()
+        left, right, _ratio = split_text(source * 2)
+        split_seconds = time.perf_counter() - started
+        started = time.perf_counter()
+        result = segment_cues([{"start_ms": 0, "end_ms": 300_000, "text": source}], language="th")
+        segment_seconds = time.perf_counter() - started
+
+        self.assertEqual(left + right, source * 2)
+        self.assertEqual("".join("".join(cue["text"].split()) for cue in result.cues), source)
+        self.assertLess(split_seconds, 0.5)
+        self.assertLess(segment_seconds, 3.0)
 
 
 if __name__ == "__main__":

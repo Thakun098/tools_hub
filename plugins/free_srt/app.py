@@ -402,10 +402,9 @@ def normalize_preferences(payload, existing=None):
 
 def normalize_editor_backup(payload):
     return normalize_backup_payload(payload, MODELS_INFO)
-def video_render_worker(render_id, task_id, input_path, owns_input, font_key, font_size, outline_width=2, background=True, shadow_depth=0, position="bottom", margin_v=48):
+def video_render_worker(render_id, task_id, input_path, owns_input, font_key, font_size, **style):
     return worker_services.video_render_worker(
-        sys.modules[__name__], render_id, task_id, input_path, owns_input, font_key, font_size,
-        outline_width, background, shadow_depth, position, margin_v,
+        sys.modules[__name__], render_id, task_id, input_path, owns_input, font_key, font_size, **style,
     )
 
 

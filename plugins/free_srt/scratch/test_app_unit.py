@@ -670,6 +670,7 @@ class AppTestCase(unittest.TestCase):
         self.assertEqual(payload["default_style"]["font_size"], 36)
         self.assertEqual(payload["style_limits"]["outline_width"], {"min": 0, "max": 6})
         self.assertEqual(payload["style_limits"]["margin_v"], {"min": 0, "max": 240})
+        self.assertEqual(payload["style_limits"]["font_size"], {"min": 0.5})
         self.assertEqual(payload["fonts"][0]["family"], "Leelawadee UI")
         self.assertGreaterEqual(len(payload["fonts"]), 4)
 

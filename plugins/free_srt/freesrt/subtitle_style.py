@@ -17,11 +17,13 @@ DEFAULT_SUBTITLE_STYLE = {
     "shadow_depth": 0, "position": "bottom", "margin_v": 48,
 }
 SUBTITLE_STYLE_LIMITS = {
+    "font_size": {"min": 0.5},
     "outline_width": {"min": 0, "max": 6},
     "shadow_depth": {"min": 0, "max": 6},
     "margin_v": {"min": 0, "max": 240},
 }
 _LIMIT_ERRORS = {
+    "font_size": "ขนาดตัวอักษรต้องไม่น้อยกว่า {min}",
     "outline_width": "ความหนาเส้นขอบต้องอยู่ระหว่าง {min} ถึง {max}",
     "shadow_depth": "ความลึกเงาต้องอยู่ระหว่าง {min} ถึง {max}",
     "margin_v": "ระยะห่างจากขอบต้องอยู่ระหว่าง {min} ถึง {max}",
@@ -37,18 +39,17 @@ def normalize_subtitle_style(
     if font_key not in SUBTITLE_FONTS:
         raise ValueError("ไม่รองรับฟอนต์คำบรรยายที่เลือก")
     try:
-        font_size = round(float(font_size), 2)
-        outline_width = round(float(outline_width), 2)
-        shadow_depth = round(float(shadow_depth), 2)
-        margin_v = round(float(margin_v), 2)
+        values = {
+            "font_size": float(font_size), "outline_width": float(outline_width),
+            "shadow_depth": float(shadow_depth), "margin_v": float(margin_v),
+        }
     except (TypeError, ValueError) as error:
         raise ValueError("ค่ารูปแบบคำบรรยายต้องเป็นตัวเลข") from error
-    if not (math.isfinite(font_size) and font_size > 0):
-        raise ValueError("ขนาดตัวอักษรต้องมากกว่า 0")
-    for name, value in (("outline_width", outline_width), ("shadow_depth", shadow_depth), ("margin_v", margin_v)):
+    for name, value in values.items():
         limits = SUBTITLE_STYLE_LIMITS[name]
-        if not limits["min"] <= value <= limits["max"]:
+        if not (math.isfinite(value) and limits["min"] <= value <= limits.get("max", math.inf)):
             raise ValueError(_LIMIT_ERRORS[name].format(**limits))
+    font_size, outline_width, shadow_depth, margin_v = (round(value, 2) for value in values.values())
     if position not in {"top", "middle", "bottom"}:
         raise ValueError("ตำแหน่งคำบรรยายไม่ถูกต้อง")
     if isinstance(background, str):

@@ -11,16 +11,9 @@ import math
 import re
 import unicodedata
 
-from .thai_words import word_end_offsets
+from .break_points import BreakPoints
 
 
-SENTENCE_PUNCTUATION = frozenset(".!?。！？…")
-PHRASE_PUNCTUATION = frozenset(",;:，；：、—–…")
-# Thai is written without spaces, so a forced cut must at least keep these vowels
-# attached to their consonant: following vowels never start a line, leading vowels
-# never end one.
-_THAI_FOLLOWING_VOWELS = frozenset("ะาๅๆฯ")
-_THAI_LEADING_VOWELS = frozenset("เแโใไ")
 _VARIATION_SELECTORS = frozenset(chr(value) for value in range(0xFE00, 0xFE10))
 _EMOJI_MODIFIERS = frozenset(chr(value) for value in range(0x1F3FB, 0x1F400))
 _SPACING_MARKS = frozenset("\u0e33\u0eb3")
@@ -98,66 +91,6 @@ def _visual_length(units: list[str]) -> int:
     return len(units)
 
 
-def _boundary_score(units: list[str], index: int) -> int:
-    """Score a boundary immediately before ``index``."""
-
-    if index <= 0 or index > len(units):
-        return -1
-    previous = units[index - 1]
-    if previous and previous[-1] in SENTENCE_PUNCTUATION:
-        return 6
-    if previous and previous[-1] in PHRASE_PUNCTUATION:
-        return 5
-    if previous.isspace():
-        return 4
-    if index == len(units):
-        return 1
-    following = units[index]
-    if following[0] in _THAI_FOLLOWING_VOWELS or previous[-1] in _THAI_LEADING_VOWELS:
-        return 0
-    previous_script, following_script = _script(previous[-1]), _script(following[0])
-    if previous_script == following_script == "latin":
-        return 0
-    if previous_script != following_script and "other" not in (previous_script, following_script):
-        return 3
-    if previous_script == following_script == "thai" and _is_thai_word_end(units, index):
-        return 2
-    return 1
-
-
-def _is_thai_word_end(units: list[str], index: int) -> bool:
-    return len("".join(units[:index])) in word_end_offsets("".join(units))
-
-
-def _script(char: str) -> str:
-    if "฀" <= char <= "๿":
-        return "thai"
-    if char.isascii() and char.isalnum():
-        return "latin"
-    return "other"
-
-
-def _choose_boundary(units: list[str], start: int, end: int, target: int) -> int:
-    """Choose a natural boundary close to target, falling back to graphemes."""
-
-    candidates = list(range(start + 1, end + 1))
-    if not candidates:
-        return start
-    target = max(start + 1, min(target, end))
-    search_radius = max(1, (end - start) // 4)
-    nearby = [index for index in candidates if abs(index - target) <= search_radius]
-    natural = [index for index in nearby if _boundary_score(units, index) > 1]
-    pool = natural or nearby or candidates
-    return max(
-        pool,
-        key=lambda index: (
-            _boundary_score(units, index),
-            -abs(index - target),
-            index,
-        ),
-    )
-
-
 def split_text(text: str, ratio: float = 0.5) -> tuple[str, str, float] | None:
     """Cut text in two at the most natural break point near ``ratio``.
 
@@ -169,7 +102,7 @@ def split_text(text: str, ratio: float = 0.5) -> tuple[str, str, float] | None:
     if len(units) < 2:
         return None
     ratio = min(1.0, max(0.0, ratio)) if math.isfinite(ratio) else 0.5
-    boundary = _choose_boundary(units, 0, len(units) - 1, round(len(units) * ratio))
+    boundary = BreakPoints(units).choose(0, len(units) - 1, round(len(units) * ratio))
     left_start, left_end = _trim_range(units, 0, boundary)
     right_start, right_end = _trim_range(units, boundary, len(units))
     if left_start == left_end or right_start == right_end:
@@ -200,19 +133,20 @@ _WORD_BOUNDARY = 2
 _PHRASE_BOUNDARY = 3
 
 
-def _natural_boundaries(units: list[str], min_score: int = _WORD_BOUNDARY) -> list[int]:
+def _natural_boundaries(points: BreakPoints, min_score: int = _WORD_BOUNDARY) -> list[int]:
+    units = points.units
     return [
         index for index in range(1, len(units))
-        if _boundary_score(units, index) >= min_score and all(_side_lengths(units, index))
+        if points.score(index) >= min_score and all(_side_lengths(units, index))
     ]
 
 
-def _wraps_naturally(units: list[str], config: SegmentationConfig, min_score: int) -> bool:
-    if len(units) <= config.max_line_chars:
+def _wraps_naturally(points: BreakPoints, config: SegmentationConfig, min_score: int) -> bool:
+    if len(points.units) <= config.max_line_chars:
         return True
     return any(
-        max(_side_lengths(units, index)) <= config.max_line_chars
-        for index in _natural_boundaries(units, min_score)
+        max(_side_lengths(points.units, index)) <= config.max_line_chars
+        for index in _natural_boundaries(points, min_score)
     )
 
 
@@ -233,18 +167,19 @@ def _next_split(units: list[str], config: SegmentationConfig, cue_limit: int, ma
     phrase and a phrase boundary (space, punctuation, script change) avoids that.
     """
 
+    points = BreakPoints(units)
     if not _fits_two_lines(units, config, cue_limit):
-        candidates = _natural_boundaries(units) or [
+        candidates = _natural_boundaries(points) or [
             index for index in range(1, len(units)) if all(_side_lengths(units, index))
         ]
         return max(
             candidates,
-            key=lambda index: (min(_boundary_score(units, index), 1), -_imbalance(units, index)),
+            key=lambda index: (min(points.score(index), 1), -_imbalance(units, index)),
             default=None,
         )
-    if may_split_naturally and not _wraps_naturally(units, config, _PHRASE_BOUNDARY):
+    if may_split_naturally and not _wraps_naturally(points, config, _PHRASE_BOUNDARY):
         return min(
-            _natural_boundaries(units, _PHRASE_BOUNDARY),
+            _natural_boundaries(points, _PHRASE_BOUNDARY),
             key=lambda index: _imbalance(units, index),
             default=None,
         )
@@ -291,10 +226,11 @@ def wrap_text(text: str, config: SegmentationConfig | None = None) -> str:
             and _visual_length(units[right_start:right_end]) <= config.max_line_chars
         ):
             valid_boundaries.append(candidate)
+    points = BreakPoints(units)
     boundary = (
-        max(valid_boundaries, key=lambda index: (_boundary_score(units, index), -_imbalance(units, index), index))
+        max(valid_boundaries, key=lambda index: (points.score(index), -_imbalance(units, index), index))
         if valid_boundaries
-        else _choose_boundary(units, 0, first_limit, first_limit)
+        else points.choose(0, first_limit, first_limit)
     )
     left_start, left_end = _trim_range(units, 0, boundary)
     right_start, right_end = _trim_range(units, boundary, len(units))
@@ -321,6 +257,7 @@ def _balanced_ranges(units: list[str], count: int) -> list[tuple[int, int]]:
     if count <= 1:
         return [(0, len(units))] if units else []
     count = min(count, len(units))
+    points = BreakPoints(units)
     ranges: list[tuple[int, int]] = []
     start = 0
     for part in range(1, count):
@@ -328,7 +265,7 @@ def _balanced_ranges(units: list[str], count: int) -> list[tuple[int, int]]:
         remaining_parts = count - part
         min_end = start + 1
         max_end = len(units) - remaining_parts
-        end = _choose_boundary(units, min_end - 1, max_end, max(min_end, target))
+        end = points.choose(min_end - 1, max_end, max(min_end, target))
         end = max(min_end, min(end, max_end))
         left_start, left_end = _trim_range(units, start, end)
         if left_start == left_end:

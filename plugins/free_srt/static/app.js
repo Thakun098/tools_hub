@@ -187,9 +187,9 @@ async function loadVideoOptions(){
   $('subtitle-font').innerHTML=appState.fonts.map(font=>`<option value="${escapeHtml(font.key)}">${escapeHtml(font.label)}</option>`).join('');
   let saved=appState.preferences.subtitle_style||{};if(!Object.keys(saved).length){try{saved=JSON.parse(localStorage.getItem('free-srt-subtitle-style')||'{}')}catch{}}
   const defaults=data.default_style||{};appState.styleDefaults=defaults;
-  Object.entries({outline_width:'subtitle-outline',shadow_depth:'subtitle-shadow',margin_v:'subtitle-margin'}).forEach(([name,id])=>{const limit=data.style_limits?.[name];if(limit){$(id).min=limit.min;$(id).max=limit.max}});
+  Object.entries({font_size:'subtitle-font-size',outline_width:'subtitle-outline',shadow_depth:'subtitle-shadow',margin_v:'subtitle-margin'}).forEach(([name,id])=>{const limit=data.style_limits?.[name];if(limit){$(id).min=limit.min;if(limit.max!==undefined)$(id).max=limit.max}});
   $('subtitle-font').value=appState.fonts.some(font=>font.key===saved.font)?saved.font:data.default_font;
-  $('subtitle-font-size').value=saved.font_size??data.default_font_size;
+  $('subtitle-font-size').value=effectiveFontSize(saved.font_size??data.default_font_size);
   $('subtitle-outline').value=saved.outline_width??defaults.outline_width??2;
   $('subtitle-background').checked=saved.background??defaults.background??true;
   $('subtitle-shadow').value=saved.shadow_depth??defaults.shadow_depth??0;
@@ -197,7 +197,8 @@ async function loadVideoOptions(){
   $('subtitle-margin').value=saved.margin_v??defaults.margin_v??48;
   applySubtitleStyle();
 }
-function currentSubtitleStyle(){const size=Number($('subtitle-font-size').value);return{font:$('subtitle-font').value,font_size:Number.isFinite(size)&&size>0?size:appState.styleDefaults.font_size,outline_width:Number($('subtitle-outline').value),background:$('subtitle-background').checked,shadow_depth:Number($('subtitle-shadow').value),position:$('subtitle-position').value,margin_v:Number($('subtitle-margin').value)}}
+function effectiveFontSize(value){const size=Number(value);return Number.isFinite(size)&&size>=Number($('subtitle-font-size').min)?size:appState.styleDefaults.font_size}
+function currentSubtitleStyle(){return{font:$('subtitle-font').value,font_size:effectiveFontSize($('subtitle-font-size').value),outline_width:Number($('subtitle-outline').value),background:$('subtitle-background').checked,shadow_depth:Number($('subtitle-shadow').value),position:$('subtitle-position').value,margin_v:Number($('subtitle-margin').value)}}
 function subtitleVideoGeometry(){
   const media=$('media-player'),stage=document.querySelector('.media-stage');
   if(!media||media.tagName!=='VIDEO'||!stage)return null;
@@ -273,7 +274,7 @@ async function saveSrt(){try{const taskId=appState.taskId,sent=JSON.stringify(ap
 $('save-srt').onclick=saveSrt;
 $('download-srt').onclick=async()=>{if(appState.dirty&&!(await saveSrt()))return;location.href=pluginUrl(`/api/download/${appState.taskId}`)};
 $('download-txt').onclick=async()=>{if(appState.dirty&&!(await saveSrt()))return;location.href=pluginUrl(`/api/download/${appState.taskId}/txt`)};
-$('reset-srt').onclick=async()=>{if(!confirm('คืนข้อความและเวลาทั้งหมดกลับเป็นผลลัพธ์แรกจาก Whisper หรือไม่?'))return;const response=await fetch(`/api/subtitles/${appState.taskId}/reset`,{method:'POST'});const data=await response.json();if(!response.ok){toast(data.error,'error');return}checkpoint();appState.cues=data.cues;setDirty(false);renderCues();toast('คืนค่าต้นฉบับแล้ว')};
+$('reset-srt').onclick=async()=>{if(!confirm('คืนข้อความและเวลาทั้งหมดกลับเป็นผลลัพธ์แรกจาก Whisper หรือไม่?'))return;const taskId=appState.taskId,sent=JSON.stringify(appState.cues);const response=await fetch(`/api/subtitles/${taskId}/reset`,{method:'POST'});const data=await response.json();if(!response.ok){toast(data.error,'error');return}if(appState.taskId!==taskId||JSON.stringify(appState.cues)!==sent){setDirty(true);toast('มีการแก้ไขระหว่างคืนค่า จึงเก็บการแก้ไขล่าสุดไว้','error');return}checkpoint();appState.cues=data.cues;setDirty(false);renderCues();toast('คืนค่าต้นฉบับแล้ว')};
 
 $('toggle-find').onclick=()=>$('find-panel').hidden=!$('find-panel').hidden;
 $('replace-all').onclick=()=>{const find=$('find-text').value,replacement=$('replace-text').value;if(!find){toast('กรอกคำที่ต้องการค้นหา','error');return}const flags=$('match-case').checked?'g':'gi',pattern=new RegExp(find.replace(/[.*+?^${}()|[\]\\]/g,'\\$&'),flags);let count=0;appState.cues.forEach(cue=>{count+=(cue.text.match(pattern)||[]).length});if(!count){$('replace-result').textContent='ไม่พบคำที่ค้นหา';return}if(!confirm(`แทนที่ทั้งหมด ${count} จุดหรือไม่?`))return;checkpoint();appState.cues.forEach(cue=>cue.text=cue.text.replace(pattern,replacement));setDirty(true);renderCues();$('replace-result').textContent=`แทนที่แล้ว ${count} จุด`};

@@ -442,7 +442,7 @@ def transcription_worker(services, task_id, input_path, model_filename, language
         services.safe_remove(wav_path)
 
 
-def video_render_worker(services, render_id, task_id, input_path, owns_input, font_key, font_size, outline_width=2, background=True, shadow_depth=0, position="bottom", margin_v=48):
+def video_render_worker(services, render_id, task_id, input_path, owns_input, font_key, font_size, **style):
     job = services.video_renders[render_id]
     output_path = os.path.join(services.OUTPUT_FOLDER, f"{render_id}.mp4")
     temporary_path = os.path.join(services.OUTPUT_FOLDER, f"{render_id}.tmp.mp4")
@@ -457,8 +457,7 @@ def video_render_worker(services, render_id, task_id, input_path, owns_input, fo
         services.ensure_render_capacity(services.OUTPUT_FOLDER, capacity_estimate)
         subtitle_filename = os.path.basename(subtitle_path or services.transcriptions[task_id]["srt_filename"])
         subtitle_filter = services.build_subtitle_filter(
-            subtitle_filename, font_key, font_size, outline_width=outline_width,
-            background=background, shadow_depth=shadow_depth, position=position, margin_v=margin_v,
+            subtitle_filename, font_key, font_size, **style,
         )
         duration = max(float(capacity_estimate.duration_seconds), 0.001)
         with services.state_lock:
