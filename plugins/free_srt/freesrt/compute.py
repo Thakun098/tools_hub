@@ -3,7 +3,6 @@
 import hashlib
 import os
 import re
-import zipfile
 
 
 COMPUTE_MODES = {"cpu", "gpu"}
@@ -133,30 +132,6 @@ def sha256_file(path, chunk_size=1024 * 1024):
         for chunk in iter(lambda: source.read(chunk_size), b""):
             digest.update(chunk)
     return digest.hexdigest()
-
-
-def validate_archive_members(names):
-    for name in names:
-        normalized = name.replace("\\", "/")
-        if not normalized or normalized.endswith("/"):
-            continue
-        if normalized.startswith("/") or re.match(r"^[A-Za-z]:/", normalized):
-            raise ValueError("GPU runtime archive มี path ที่ไม่ปลอดภัย")
-        parts = [part for part in normalized.split("/") if part not in ("", ".")]
-        if ".." in parts:
-            raise ValueError("GPU runtime archive มี path ที่ไม่ปลอดภัย")
-
-
-def validate_runtime_archive(path):
-    try:
-        with zipfile.ZipFile(path) as archive:
-            validate_archive_members(archive.namelist())
-            names = [name.replace("\\", "/").lower() for name in archive.namelist()]
-    except (OSError, zipfile.BadZipFile) as error:
-        raise ValueError("ไฟล์ GPU runtime ไม่ใช่ ZIP ที่ใช้ได้") from error
-    if not any(name.rsplit("/", 1)[-1] == "whisper-cli.exe" for name in names):
-        raise ValueError("GPU runtime ไม่มี whisper-cli.exe")
-    return True
 
 
 def detect_gpu_vendors():

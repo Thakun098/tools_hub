@@ -16,7 +16,7 @@ from .runtime_ops import ensure_upload_capacity, probe_media, runtime_preflight
 from .segmentation import SegmentationConfig, segment_cues
 from .settings import normalize_editor_backup, normalize_preferences
 from .subtitles import parse_srt, serialize_srt, write_srt_atomic
-from .workers import probe_gpu_backend
+from .installers import probe_gpu_backend
 
 
 class Runtime:

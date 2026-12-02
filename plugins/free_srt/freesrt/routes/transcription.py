@@ -16,7 +16,8 @@ from ..jobs import (
 from ..model_catalog import MODELS_INFO
 from ..processes import terminate_process_tree
 from ..runtime_ops import select_local_media_file
-from ..workers import download_gpu_worker, download_model_worker, transcription_worker
+from ..installers import download_gpu_worker, download_model_worker
+from ..workers import transcription_worker
 
 
 def register_transcription_routes(app, runtime):

@@ -1,28 +1,21 @@
-"""Background worker implementations for downloads, transcription, and rendering.
+"""Background workers for transcription and video rendering.
 
 Workers receive the Runtime that owns their paths and mutable job state. Stateless
 process, file, diagnostic, and subtitle helpers are imported from their modules.
 """
 
-import hashlib
 import os
-import shutil
-import tempfile
-import requests
 import subprocess
 from .jobs import JobCancelled, check_cancelled
 from .processes import process_options, runtime_environment, set_active_process, terminate_process_tree
 from .diagnostics import redact_diagnostic
 from .files import safe_remove
 from .subtitles import parse_srt, serialize_srt, write_srt_atomic
-from .runtime_policy import extract_runtime_archive
-from .compute import GPU_BACKENDS_INFO, is_gpu_error
-from .model_catalog import MODELS_INFO
+from .compute import is_gpu_error
 from .capacity import RenderCapacityError, ensure_render_capacity, ensure_render_emergency_capacity
 from .subtitle_style import build_subtitle_filter
 
 
-DOWNLOAD_CANCELLED = {"status": "cancelled", "progress": 0, "error": None}
 TRANSCRIPTION_CANCELLED = {"status": "cancelled", "error": None, "srt_filename": None}
 RENDER_CANCELLED = {"status": "cancelled", "error": None, "video_filename": None}
 TRANSCRIPTION_CANCEL_LOG = "ยกเลิกงานและลบไฟล์ชั่วคราวแล้ว"
@@ -35,129 +28,6 @@ def cpu_fallback(reason):
         "used_cpu_fallback": True, "fallback_reason": reason,
     }
 
-
-def download_model_worker(runtime, filename):
-    jobs = runtime.jobs
-    job = jobs.job("download", filename)
-    destination = os.path.join(runtime.MODEL_FOLDER, filename)
-    temporary = destination + ".tmp"
-    response = None
-    try:
-        response = requests.get(MODELS_INFO[filename]["url"], stream=True, timeout=(10, 30))
-        response.raise_for_status()
-        jobs.update(job, _response=response, total_bytes=int(response.headers.get("content-length", 0)))
-        downloaded = 0
-        with open(temporary, "wb") as model_file:
-            for chunk in response.iter_content(chunk_size=1024 * 1024):
-                check_cancelled(job)
-                if chunk:
-                    model_file.write(chunk)
-                    downloaded += len(chunk)
-                    jobs.download_progress(job, downloaded)
-        jobs.commit(job, lambda: os.replace(temporary, destination), status="completed", progress=100)
-    except JobCancelled:
-        safe_remove(temporary)
-        jobs.settle(job, cancelled=DOWNLOAD_CANCELLED)
-    except Exception as error:
-        safe_remove(temporary)
-        jobs.settle(job, cancelled=DOWNLOAD_CANCELLED, failed={"status": "failed", "error": str(error)})
-    finally:
-        if response is not None:
-            response.close()
-        jobs.update(job, _response=None)
-
-
-def probe_gpu_backend(runtime, backend):
-    installed = runtime.installed_gpu_runtime(backend)
-    if not installed:
-        return False, "ยังไม่ได้ติดตั้ง GPU runtime"
-    executable = installed["executable"]
-    try:
-        result = subprocess.run(
-            [executable, "-h"], stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE, env=runtime_environment(runtime, executable),
-            cwd=os.path.dirname(executable) or None, timeout=15, check=False,
-        )
-    except (OSError, subprocess.SubprocessError) as error:
-        return False, str(error)
-    output = b""
-    for value in (result.stderr, result.stdout):
-        if isinstance(value, bytes):
-            output += value
-        elif value:
-            output += str(value).encode("utf-8", errors="ignore")
-    detail = output.decode("utf-8", errors="ignore").strip()
-    if result.returncode != 0:
-        return False, detail[-500:] or f"process returned {result.returncode}"
-    normalized = detail.lower()
-    backend_markers = {
-        "cuda": ("loaded cuda backend", "ggml_cuda", "cuda devices"),
-        "vulkan": ("ggml_vulkan: found", "loaded vulkan backend", "vulkan devices"),
-    }
-    if any(marker in normalized for marker in backend_markers.get(backend, ())):
-        return True, None
-    backend_name = "NVIDIA CUDA" if backend == "cuda" else "Vulkan"
-    return False, f"เปิด {backend_name} runtime ได้ แต่ไม่พบอุปกรณ์หรือ driver ที่พร้อมใช้งาน"
-
-
-def download_gpu_worker(runtime, backend):
-    jobs = runtime.jobs
-    job = jobs.job("gpu_download", backend)
-    info = GPU_BACKENDS_INFO.get(backend)
-    response = None
-    archive_path = None
-    staging = None
-    try:
-        if not info:
-            raise ValueError("ไม่รองรับ GPU backend ที่เลือก")
-        if not info.get("url"):
-            raise RuntimeError("ยังไม่ได้ตั้งค่า URL ของ GPU runtime สำหรับรุ่นนี้")
-        version_root = os.path.join(runtime.GPU_RUNTIME_FOLDER, backend, info["version"])
-        os.makedirs(os.path.dirname(version_root), exist_ok=True)
-        if runtime.installed_gpu_runtime(backend):
-            jobs.update(job, status="completed", progress=100, error=None)
-            return
-        archive_path = os.path.join(os.path.dirname(version_root), f"{info['version']}.zip.tmp")
-        response = requests.get(info["url"], stream=True, timeout=(10, 60))
-        response.raise_for_status()
-        total = int(response.headers.get("content-length", 0))
-        jobs.update(job, _response=response, total_bytes=total)
-        downloaded = 0
-        with open(archive_path, "wb") as archive:
-            for chunk in response.iter_content(chunk_size=1024 * 1024):
-                check_cancelled(job)
-                if chunk:
-                    archive.write(chunk)
-                    downloaded += len(chunk)
-                    jobs.download_progress(job, downloaded)
-        expected_hash = str(info.get("sha256") or "").lower()
-        if expected_hash:
-            digest = hashlib.sha256()
-            with open(archive_path, "rb") as source:
-                for chunk in iter(lambda: source.read(1024 * 1024), b""):
-                    digest.update(chunk)
-            if digest.hexdigest().lower() != expected_hash:
-                raise RuntimeError("ตรวจสอบ checksum ของ GPU runtime ไม่ผ่าน")
-        staging = tempfile.mkdtemp(prefix=".gpu-runtime-", dir=os.path.dirname(version_root))
-        extract_runtime_archive(archive_path, backend, staging)
-        def install():
-            nonlocal staging
-            if os.path.exists(version_root):
-                shutil.rmtree(version_root)
-            os.replace(staging, version_root)
-            staging = None
-        jobs.commit(job, install, status="completed", progress=100, error=None)
-    except JobCancelled:
-        jobs.settle(job, cancelled=DOWNLOAD_CANCELLED)
-    except Exception as error:
-        jobs.settle(job, cancelled=DOWNLOAD_CANCELLED, failed={"status": "failed", "error": str(error)})
-    finally:
-        if response is not None:
-            response.close()
-        safe_remove(archive_path)
-        if staging:
-            shutil.rmtree(staging, ignore_errors=True)
-        jobs.update(job, _response=None)
 
 def run_ffmpeg_conversion(runtime, input_path, output_path, task_id):
     jobs = runtime.jobs

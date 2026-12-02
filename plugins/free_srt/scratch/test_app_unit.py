@@ -20,7 +20,7 @@ from toolshub_free_srt.runtime_policy import (
     validate_staged_runtime,
 )
 from toolshub_free_srt.subtitle_style import build_subtitle_filter
-from toolshub_free_srt import jobs, processes, runtime_ops, workers
+from toolshub_free_srt import installers, jobs, processes, runtime_ops, workers
 from toolshub_free_srt.subtitles import parse_srt, serialize_srt, write_srt_atomic
 
 
@@ -137,8 +137,8 @@ class AppTestCase(unittest.TestCase):
             "total_bytes": 0, "error": None, "_cancel_event": event, "_response": None,
         }
         fake = FakeResponse(event)
-        with patch("toolshub_free_srt.workers.requests.get", return_value=fake):
-            workers.download_model_worker(self.runtime, "ggml-base.bin")
+        with patch("toolshub_free_srt.installers.requests.get", return_value=fake):
+            installers.download_model_worker(self.runtime, "ggml-base.bin")
         self.assertEqual(self.runtime.jobs.downloads["ggml-base.bin"]["status"], "cancelled")
         self.assertFalse(os.path.exists(os.path.join(self.models, "ggml-base.bin.tmp")))
         self.assertFalse(os.path.exists(os.path.join(self.models, "ggml-base.bin")))
@@ -148,8 +148,8 @@ class AppTestCase(unittest.TestCase):
         runtime = {"executable": os.path.join(self.gpu_runtimes, "cuda", "whisper-cli.exe")}
         result = Mock(returncode=0, stdout=b"", stderr=b"load_backend: loaded CPU backend")
         with patch.object(self.runtime, "installed_gpu_runtime", return_value=runtime), \
-             patch("toolshub_free_srt.workers.runtime_environment", return_value={}) as environment, \
-             patch("toolshub_free_srt.workers.subprocess.run", return_value=result):
+             patch("toolshub_free_srt.installers.runtime_environment", return_value={}) as environment, \
+             patch("toolshub_free_srt.installers.subprocess.run", return_value=result):
             available, error = self.runtime.probe_gpu_backend("cuda")
         environment.assert_called_once_with(self.runtime, runtime["executable"])
         self.assertFalse(available)
@@ -159,8 +159,8 @@ class AppTestCase(unittest.TestCase):
         runtime = {"executable": os.path.join(self.gpu_runtimes, "vulkan", "whisper-cli.exe")}
         result = Mock(returncode=0, stdout=b"", stderr=b"ggml_vulkan: Found 1 Vulkan devices")
         with patch.object(self.runtime, "installed_gpu_runtime", return_value=runtime), \
-             patch("toolshub_free_srt.workers.runtime_environment", return_value={}) as environment, \
-             patch("toolshub_free_srt.workers.subprocess.run", return_value=result):
+             patch("toolshub_free_srt.installers.runtime_environment", return_value={}) as environment, \
+             patch("toolshub_free_srt.installers.subprocess.run", return_value=result):
             available, error = self.runtime.probe_gpu_backend("vulkan")
         environment.assert_called_once_with(self.runtime, runtime["executable"])
         self.assertTrue(available)
@@ -181,8 +181,8 @@ class AppTestCase(unittest.TestCase):
 
         response.iter_content.side_effect = interrupted_stream
         info = {**GPU_BACKENDS_INFO["cuda"], "url": "https://example.invalid/cuda.zip", "sha256": ""}
-        with patch.dict(GPU_BACKENDS_INFO, {"cuda": info}), patch("toolshub_free_srt.workers.requests.get", return_value=response):
-            workers.download_gpu_worker(self.runtime, "cuda")
+        with patch.dict(GPU_BACKENDS_INFO, {"cuda": info}), patch("toolshub_free_srt.installers.requests.get", return_value=response):
+            installers.download_gpu_worker(self.runtime, "cuda")
         self.assertEqual(self.runtime.jobs.gpu_downloads["cuda"]["status"], "cancelled")
         self.assertIsNone(self.runtime.jobs.gpu_downloads["cuda"]["error"])
 
@@ -207,8 +207,8 @@ class AppTestCase(unittest.TestCase):
             "total_bytes": 0, "error": None, "_cancel_event": threading.Event(), "_response": None,
         }
         info = {**GPU_BACKENDS_INFO["cuda"], "url": "https://example.invalid/cuda.zip", "sha256": ""}
-        with patch.dict(GPU_BACKENDS_INFO, {"cuda": info}), patch("toolshub_free_srt.workers.requests.get", return_value=response):
-            workers.download_gpu_worker(self.runtime, "cuda")
+        with patch.dict(GPU_BACKENDS_INFO, {"cuda": info}), patch("toolshub_free_srt.installers.requests.get", return_value=response):
+            installers.download_gpu_worker(self.runtime, "cuda")
         self.assertEqual(self.runtime.jobs.gpu_downloads["cuda"]["status"], "completed")
         self.assertTrue(Path(version_root, "whisper-cli.exe").exists())
         self.assertTrue(Path(version_root, "ggml-cuda.dll").exists())
