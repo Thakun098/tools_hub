@@ -17,9 +17,9 @@ DEFAULT_GPU_RUNTIME_ARTIFACTS = {
         "source": "whisper.cpp 1.9.1 (CUDA 11.8) รุ่นทางการ",
     },
     "vulkan": {
-        "url": "",
-        "sha256": "",
-        "size": "",
+        "url": "https://github.com/Thakun098/freesrt-runtimes/releases/download/gpu-1.9.1-freesrt.1/FreeSRT-whisper-vulkan-win-x64-1.9.1-freesrt.1.zip",
+        "sha256": "a31709f12f94c5795b1463222e203f1401dfde17de5fdf7f5c401bec981d76ff",
+        "size": "ประมาณ 24 MB",
         "source": "FreeSRT build จาก source ทางการของ whisper.cpp 1.9.1",
     },
 }

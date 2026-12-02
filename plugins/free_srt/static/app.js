@@ -47,6 +47,11 @@ function renderComputeStatus(data){
   cancel.dataset.backend=backend||'';
   cancel.hidden=!['downloading','cancelling'].includes(info.download_status);
   cancel.disabled=info.download_status==='cancelling';
+  const status=info.download_status||'not_downloaded',downloading=['downloading','cancelling'].includes(status);
+  const state=info.available?['ready','พร้อมใช้งาน']:info.installed?['warn','ติดตั้งแล้ว แต่ใช้งานไม่ได้']:status==='cancelling'?['busy','กำลังยกเลิก…']:status==='downloading'?['busy','กำลังติดตั้ง '+(info.download_progress||0)+'%']:status==='failed'?['error','ติดตั้งไม่สำเร็จ']:status==='cancelled'?['idle','ยกเลิกการติดตั้งแล้ว']:info.download_available?['idle','ยังไม่ได้ติดตั้ง']:['error','ไม่มีให้ดาวน์โหลดในเวอร์ชันนี้'];
+  const chip=$('gpu-runtime-state'),bar=$('gpu-runtime-progress');
+  chip.dataset.state=state[0];chip.textContent=state[1];
+  bar.hidden=!downloading;bar.value=info.download_progress||0;bar.setAttribute('aria-label','ความคืบหน้าการติดตั้ง '+info.name);
   if(info.available){
     message.textContent=info.name+' พร้อมใช้งาน';
     button.hidden=true;
@@ -56,7 +61,8 @@ function renderComputeStatus(data){
   }else{
     const prefix=hardwareDetected?'ตรวจพบการ์ดจอที่รองรับ '+info.name+' แล้ว แต่ยังไม่ได้ติดตั้ง runtime':'ยังไม่ได้ติดตั้ง runtime '+info.name;
     const downloadHint=info.download_available?' สามารถดาวน์โหลดส่วนเสริมได้'+(info.download_size?' ('+info.download_size+')':''):' และแพ็กเกจนี้ยังไม่ได้รวม runtime';
-    message.textContent=prefix+downloadHint;
+    const statusHint=status==='downloading'?' — กำลังดาวน์โหลดและติดตั้ง ใช้ CPU ไปก่อนจนกว่าจะเสร็จ':status==='failed'?' — ติดตั้งไม่สำเร็จ'+(info.download_error?': '+info.download_error:'')+' กดดาวน์โหลดเพื่อลองใหม่':status==='cancelled'?' — ยกเลิกแล้ว และปิดการติดตั้งอัตโนมัติ กดดาวน์โหลดเพื่อเริ่มใหม่':info.download_available?'':' ตอนนี้จะใช้ CPU แทน';
+    message.textContent=prefix+downloadHint+statusHint;
     button.textContent=info.download_status==='downloading'?'กำลังดาวน์โหลด '+info.download_progress+'%':'ดาวน์โหลด '+info.name+(info.download_size?' · '+info.download_size:'');
   }
 }
