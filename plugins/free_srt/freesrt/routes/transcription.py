@@ -2,19 +2,21 @@
 
 import os
 import threading
-import sys
 
 from flask import jsonify, render_template, request
 from werkzeug.exceptions import BadRequest, ClientDisconnected
 
 from . import json_object_body
-from ..compute import normalize_compute_mode, normalize_gpu_backend
+from ..compute import GPU_BACKENDS_INFO, normalize_compute_mode, normalize_gpu_backend
 from ..diagnostics import redact_diagnostic
 from ..files import safe_media_extension, safe_remove
 from ..jobs import (
     JobCancelled, ReservationError, check_cancelled, read_request_form_files, save_upload_cancellable,
 )
+from ..model_catalog import MODELS_INFO
 from ..processes import terminate_process_tree
+from ..runtime_ops import select_local_media_file
+from ..workers import download_gpu_worker, download_model_worker, transcription_worker
 
 
 def register_transcription_routes(app, runtime):
@@ -28,26 +30,26 @@ def register_transcription_routes(app, runtime):
 
     @app.route("/api/compute/backends/<backend>/download", methods=["POST"])
     def start_gpu_download(backend):
-        if backend not in runtime.GPU_BACKENDS_INFO:
+        if backend not in GPU_BACKENDS_INFO:
             return jsonify(error="ไม่รองรับ GPU backend ที่เลือก"), 400
-        info = runtime.GPU_BACKENDS_INFO[backend]
+        info = GPU_BACKENDS_INFO[backend]
         if not info.get("url"):
             return jsonify(error="ยังไม่ได้เปิดให้ดาวน์โหลด GPU runtime รุ่นนี้"), 503
         running = runtime.jobs.start_download("gpu_download", backend)
         if running:
             return jsonify(status=running)
-        threading.Thread(target=runtime.download_gpu_worker, args=(backend,), daemon=True).start()
+        threading.Thread(target=download_gpu_worker, args=(runtime, backend), daemon=True).start()
         return jsonify(status="downloading", backend=backend)
 
     @app.route("/api/compute/backends/<backend>/probe", methods=["POST"])
     def probe_gpu_download(backend):
-        if backend not in runtime.GPU_BACKENDS_INFO:
+        if backend not in GPU_BACKENDS_INFO:
             return jsonify(error="ไม่รองรับ GPU backend ที่เลือก"), 400
         available, error = runtime.probe_gpu_backend(backend)
         return jsonify(backend=backend, available=available, error=error)
     @app.route("/api/compute/backends/<backend>/cancel", methods=["POST"])
     def cancel_gpu_download(backend):
-        if backend not in runtime.GPU_BACKENDS_INFO:
+        if backend not in GPU_BACKENDS_INFO:
             return jsonify(error="ไม่รองรับ GPU backend ที่เลือก"), 400
         status, response = runtime.jobs.cancel_download("gpu_download", backend)
         if status is None:
@@ -63,9 +65,9 @@ def register_transcription_routes(app, runtime):
     def get_models():
         result = []
         downloads = runtime.jobs.snapshots("download")
-        for filename, info in runtime.MODELS_INFO.items():
+        for filename, info in MODELS_INFO.items():
             model_job = downloads.get(filename)
-            exists = os.path.exists(os.path.join(runtime.MODEL_FOLDER, filename))
+            exists = runtime.has_model(filename)
             status, progress = ("downloaded", 100) if exists else ("not_downloaded", 0)
             if not exists and model_job:
                 status, progress = model_job["status"], model_job["progress"]
@@ -78,19 +80,19 @@ def register_transcription_routes(app, runtime):
             filename = json_object_body().get("filename")
         except ValueError as error:
             return jsonify(error=str(error)), 400
-        if not isinstance(filename, str) or filename not in runtime.MODELS_INFO:
+        if not isinstance(filename, str) or filename not in MODELS_INFO:
             return jsonify(error="Invalid model filename"), 400
-        if os.path.exists(os.path.join(runtime.MODEL_FOLDER, filename)):
+        if runtime.has_model(filename):
             return jsonify(message="Model already downloaded", status="downloaded")
         running = runtime.jobs.start_download("download", filename)
         if running:
             return jsonify(message="Download already in progress", status=running)
-        threading.Thread(target=runtime.download_model_worker, args=(filename,), daemon=True).start()
+        threading.Thread(target=download_model_worker, args=(runtime, filename), daemon=True).start()
         return jsonify(message="Download started", status="downloading")
 
     @app.route("/api/models/<filename>/cancel", methods=["POST"])
     def cancel_model_download(filename):
-        if filename not in runtime.MODELS_INFO:
+        if filename not in MODELS_INFO:
             return jsonify(error="Invalid model filename"), 400
         status, response = runtime.jobs.cancel_download("download", filename)
         if status is None:
@@ -108,7 +110,7 @@ def register_transcription_routes(app, runtime):
     @app.route("/api/local-selection", methods=["POST"])
     def choose_local_media():
         try:
-            selected_path = runtime.select_local_media_file()
+            selected_path = select_local_media_file()
         except RuntimeError as error:
             return jsonify(error=str(error)), 500
         if not selected_path:
@@ -220,7 +222,7 @@ def register_transcription_routes(app, runtime):
                 gpu_backend = normalize_gpu_backend(form.get("gpu_backend", "auto"))
             except ValueError as error:
                 return fail_prestart(error, "invalid_compute")
-            if model not in runtime.MODELS_INFO or not os.path.exists(os.path.join(runtime.MODEL_FOLDER, model)):
+            if not runtime.has_model(model):
                 return fail_prestart("The selected model is not ready.", "model_not_ready")
             try:
                 threads = int(form.get("threads") or os.cpu_count() or 4)
@@ -237,8 +239,8 @@ def register_transcription_routes(app, runtime):
                 used_cpu_fallback=False, fallback_reason=None, _compute_backend=selected_backend,
             )
             threading.Thread(
-                target=runtime.transcription_worker,
-                args=(task_id, input_path, model, language, threads, owns_input), daemon=True,
+                target=transcription_worker,
+                args=(runtime, task_id, input_path, model, language, threads, owns_input), daemon=True,
             ).start()
             return jsonify(task_id=task_id, status="queued")
         except JobCancelled:
@@ -267,16 +269,4 @@ def register_transcription_routes(app, runtime):
 
     @app.route("/api/diagnostics")
     def diagnostics():
-        return jsonify(
-            frozen=bool(getattr(sys, "frozen", False)), app_dir=runtime.APP_DIR, resource_dir=runtime.RESOURCE_DIR,
-            ffmpeg={"path": runtime.FFMPEG_EXE, "exists": os.path.isfile(runtime.FFMPEG_EXE)},
-            ffprobe={"path": runtime.FFPROBE_EXE, "exists": os.path.isfile(runtime.FFPROBE_EXE)},
-            whisper={"path": runtime.WHISPER_EXE, "exists": os.path.isfile(runtime.WHISPER_EXE)},
-            compute=runtime.compute_backend_status(),
-            model_dir={"path": runtime.MODEL_FOLDER, "exists": os.path.isdir(runtime.MODEL_FOLDER)},
-            writable={
-                "uploads": os.access(runtime.UPLOAD_FOLDER, os.W_OK),
-                "outputs": os.access(runtime.OUTPUT_FOLDER, os.W_OK),
-                "data": os.access(runtime.DATA_FOLDER, os.W_OK),
-            },
-        )
+        return jsonify(runtime.diagnostics())

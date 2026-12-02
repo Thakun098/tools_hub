@@ -22,25 +22,25 @@ class SegmentationIntegrationTestCase(unittest.TestCase):
             os.makedirs(folder)
         self.original_paths = (
             self.runtime.UPLOAD_FOLDER, self.runtime.MODEL_FOLDER, self.runtime.OUTPUT_FOLDER, self.runtime.DATA_FOLDER,
-            self.runtime.GLOSSARY_PATH, self.runtime.PREFERENCES_PATH, self.runtime.EDITOR_BACKUP_PATH,
+            self.runtime._glossary_path, self.runtime._preferences_path, self.runtime._editor_backup_path,
         )
         self.runtime.UPLOAD_FOLDER, self.runtime.MODEL_FOLDER, self.runtime.OUTPUT_FOLDER = self.uploads, self.models, self.outputs
         self.runtime.DATA_FOLDER = self.data
-        self.runtime.GLOSSARY_PATH = os.path.join(self.data, "glossary.json")
-        self.runtime.PREFERENCES_PATH = os.path.join(self.data, "preferences.json")
-        self.runtime.EDITOR_BACKUP_PATH = os.path.join(self.data, "editor-backup.json")
-        self.runtime.transcriptions.clear()
+        self.runtime._glossary_path = os.path.join(self.data, "glossary.json")
+        self.runtime._preferences_path = os.path.join(self.data, "preferences.json")
+        self.runtime._editor_backup_path = os.path.join(self.data, "editor-backup.json")
+        self.runtime.jobs.transcriptions.clear()
 
     def tearDown(self):
         (
             self.runtime.UPLOAD_FOLDER, self.runtime.MODEL_FOLDER, self.runtime.OUTPUT_FOLDER, self.runtime.DATA_FOLDER,
-            self.runtime.GLOSSARY_PATH, self.runtime.PREFERENCES_PATH, self.runtime.EDITOR_BACKUP_PATH,
+            self.runtime._glossary_path, self.runtime._preferences_path, self.runtime._editor_backup_path,
         ) = self.original_paths
-        self.runtime.transcriptions.clear()
+        self.runtime.jobs.transcriptions.clear()
         self.temp.cleanup()
 
     def _job(self, task_id):
-        self.runtime.transcriptions[task_id] = {
+        self.runtime.jobs.transcriptions[task_id] = {
             "status": "queued", "progress": 0, "logs": [], "error": None,
             "srt_filename": None, "_cancel_event": threading.Event(), "_process": None,
             "_compute_backend": "cpu",
@@ -72,16 +72,16 @@ class SegmentationIntegrationTestCase(unittest.TestCase):
             )
 
         with patch("toolshub_free_srt.workers.run_ffmpeg_conversion"), patch("toolshub_free_srt.workers.run_whisper_transcription", side_effect=fake_whisper):
-            self.runtime.transcription_worker(task_id, input_path, "ggml-base.bin", "en", 2)
+            workers.transcription_worker(self.runtime, task_id, input_path, "ggml-base.bin", "en", 2)
 
-        self.assertEqual(self.runtime.transcriptions[task_id]["status"], "completed")
+        self.assertEqual(self.runtime.jobs.transcriptions[task_id]["status"], "completed")
         original = parse_srt(Path(self.outputs, f"{task_id}.original.srt").read_text(encoding="utf-8"))
         working = parse_srt(Path(self.outputs, f"{task_id}.srt").read_text(encoding="utf-8"))
         self.assertEqual(len(original), 1)
         self.assertGreater(len(working), 1)
         self.assertEqual("".join("".join(cue["text"].split()) for cue in working), "".join(source.split()))
         self.assertTrue(all("..." not in cue["text"] for cue in working))
-        self.assertTrue(self.runtime.transcriptions[task_id]["segmentation_issues"])
+        self.assertTrue(self.runtime.jobs.transcriptions[task_id]["segmentation_issues"])
 
 
 if __name__ == "__main__":

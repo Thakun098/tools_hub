@@ -19,10 +19,7 @@ def runtime_environment(runtime, executable):
             directories.append(candidate)
     if os.name == "nt" and hasattr(os, "add_dll_directory"):
         for directory in directories:
-            try:
-                runtime._dll_directory_handles.append(os.add_dll_directory(directory))
-            except OSError:
-                pass
+            runtime.add_dll_directory(directory)
     if directories:
         environment["PATH"] = os.pathsep.join(directories + [environment.get("PATH", "")])
     return environment

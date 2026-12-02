@@ -16,7 +16,8 @@ from .diagnostics import redact_diagnostic
 from .files import safe_remove
 from .subtitles import parse_srt, serialize_srt, write_srt_atomic
 from .runtime_policy import extract_runtime_archive
-from .compute import is_gpu_error
+from .compute import GPU_BACKENDS_INFO, is_gpu_error
+from .model_catalog import MODELS_INFO
 from .capacity import RenderCapacityError, ensure_render_capacity, ensure_render_emergency_capacity
 from .subtitle_style import build_subtitle_filter
 
@@ -42,7 +43,7 @@ def download_model_worker(runtime, filename):
     temporary = destination + ".tmp"
     response = None
     try:
-        response = requests.get(runtime.MODELS_INFO[filename]["url"], stream=True, timeout=(10, 30))
+        response = requests.get(MODELS_INFO[filename]["url"], stream=True, timeout=(10, 30))
         response.raise_for_status()
         jobs.update(job, _response=response, total_bytes=int(response.headers.get("content-length", 0)))
         downloaded = 0
@@ -102,7 +103,7 @@ def probe_gpu_backend(runtime, backend):
 def download_gpu_worker(runtime, backend):
     jobs = runtime.jobs
     job = jobs.job("gpu_download", backend)
-    info = runtime.GPU_BACKENDS_INFO.get(backend)
+    info = GPU_BACKENDS_INFO.get(backend)
     response = None
     archive_path = None
     staging = None

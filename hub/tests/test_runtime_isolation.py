@@ -22,11 +22,11 @@ class RuntimeIsolationTest(unittest.TestCase):
             runtime_one = app_one.extensions["plugin_runtimes"]["free_srt"]
             runtime_two = app_two.extensions["plugin_runtimes"]["free_srt"]
             self.assertIsNot(runtime_one, runtime_two)
-            self.assertIsNot(runtime_one.transcriptions, runtime_two.transcriptions)
-            self.assertIsNot(runtime_one.state_lock, runtime_two.state_lock)
+            self.assertIsNot(runtime_one.jobs.transcriptions, runtime_two.jobs.transcriptions)
+            self.assertIsNot(runtime_one.jobs.lock, runtime_two.jobs.lock)
             self.assertNotEqual(runtime_one.DATA_FOLDER, runtime_two.DATA_FOLDER)
-            runtime_one.transcriptions["only-one"] = {"status": "completed"}
-            self.assertNotIn("only-one", runtime_two.transcriptions)
+            runtime_one.jobs.transcriptions["only-one"] = {"status": "completed"}
+            self.assertNotIn("only-one", runtime_two.jobs.transcriptions)
 
 
 if __name__ == "__main__":

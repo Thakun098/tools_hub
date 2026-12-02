@@ -15,6 +15,7 @@ from ..jobs import (
     JobCancelled, ReservationError, check_cancelled, read_request_form_files, save_upload_cancellable,
 )
 from ..processes import terminate_process_tree
+from ..workers import video_render_worker
 from ..subtitle_style import DEFAULT_SUBTITLE_FONT, SUBTITLE_FONTS, build_subtitle_filter, normalize_subtitle_style
 
 
@@ -145,8 +146,8 @@ def register_video_routes(app, runtime):
             runtime.runtime_preflight(job=job)
             runtime.jobs.commit(job, status="queued", log="Video render queued")
             threading.Thread(
-                target=runtime.video_render_worker,
-                args=(render_id, task_id, source_path, owns_input),
+                target=video_render_worker,
+                args=(runtime, render_id, task_id, source_path, owns_input),
                 kwargs=style_options, daemon=True,
             ).start()
             return jsonify(render_id=render_id, status="queued")

@@ -55,17 +55,17 @@ class AppTestCase(unittest.TestCase):
         self.gpu_runtimes = os.path.join(self.temp.name, "gpu-runtimes")
         for folder in (self.uploads, self.models, self.outputs, self.data, self.gpu_runtimes):
             os.makedirs(folder)
-        self.original_paths = self.runtime.UPLOAD_FOLDER, self.runtime.MODEL_FOLDER, self.runtime.OUTPUT_FOLDER, self.runtime.DATA_FOLDER, self.runtime.GLOSSARY_PATH, self.runtime.PREFERENCES_PATH, self.runtime.EDITOR_BACKUP_PATH, self.runtime.GPU_RUNTIME_FOLDER
+        self.original_paths = self.runtime.UPLOAD_FOLDER, self.runtime.MODEL_FOLDER, self.runtime.OUTPUT_FOLDER, self.runtime.DATA_FOLDER, self.runtime._glossary_path, self.runtime._preferences_path, self.runtime._editor_backup_path, self.runtime.GPU_RUNTIME_FOLDER
         self.runtime.UPLOAD_FOLDER, self.runtime.MODEL_FOLDER, self.runtime.OUTPUT_FOLDER = self.uploads, self.models, self.outputs
-        self.runtime.DATA_FOLDER, self.runtime.GLOSSARY_PATH = self.data, os.path.join(self.data, "glossary.json")
-        self.runtime.PREFERENCES_PATH = os.path.join(self.data, "preferences.json")
-        self.runtime.EDITOR_BACKUP_PATH = os.path.join(self.data, "editor-backup.json")
+        self.runtime.DATA_FOLDER, self.runtime._glossary_path = self.data, os.path.join(self.data, "glossary.json")
+        self.runtime._preferences_path = os.path.join(self.data, "preferences.json")
+        self.runtime._editor_backup_path = os.path.join(self.data, "editor-backup.json")
         self.runtime.GPU_RUNTIME_FOLDER = self.gpu_runtimes
-        self.runtime.downloads.clear()
-        self.runtime.gpu_downloads.clear()
-        self.runtime.transcriptions.clear()
-        self.runtime.video_renders.clear()
-        self.runtime.local_selections.clear()
+        self.runtime.jobs.downloads.clear()
+        self.runtime.jobs.gpu_downloads.clear()
+        self.runtime.jobs.transcriptions.clear()
+        self.runtime.jobs.video_renders.clear()
+        self.runtime.jobs.local_selections.clear()
         app.app.config.update(TESTING=True)
         self.client = app.app.test_client()
 
@@ -79,12 +79,12 @@ class AppTestCase(unittest.TestCase):
         self.assertEqual(response.status_code, 201)
         return response.get_json()["render_id"]
     def tearDown(self):
-        self.runtime.UPLOAD_FOLDER, self.runtime.MODEL_FOLDER, self.runtime.OUTPUT_FOLDER, self.runtime.DATA_FOLDER, self.runtime.GLOSSARY_PATH, self.runtime.PREFERENCES_PATH, self.runtime.EDITOR_BACKUP_PATH, self.runtime.GPU_RUNTIME_FOLDER = self.original_paths
-        self.runtime.downloads.clear()
-        self.runtime.gpu_downloads.clear()
-        self.runtime.transcriptions.clear()
-        self.runtime.video_renders.clear()
-        self.runtime.local_selections.clear()
+        self.runtime.UPLOAD_FOLDER, self.runtime.MODEL_FOLDER, self.runtime.OUTPUT_FOLDER, self.runtime.DATA_FOLDER, self.runtime._glossary_path, self.runtime._preferences_path, self.runtime._editor_backup_path, self.runtime.GPU_RUNTIME_FOLDER = self.original_paths
+        self.runtime.jobs.downloads.clear()
+        self.runtime.jobs.gpu_downloads.clear()
+        self.runtime.jobs.transcriptions.clear()
+        self.runtime.jobs.video_renders.clear()
+        self.runtime.jobs.local_selections.clear()
         self.temp.cleanup()
 
     def test_models_include_plain_language_metadata(self):
@@ -107,7 +107,7 @@ class AppTestCase(unittest.TestCase):
         self.assertIn("266 MB", cuda["download_size"])
         self.assertIn("whisper.cpp", cuda["download_source"])
     def test_public_status_never_serializes_internal_objects(self):
-        self.runtime.downloads["ggml-base.bin"] = {
+        self.runtime.jobs.downloads["ggml-base.bin"] = {
             "status": "downloading", "progress": 12, "error": None,
             "_cancel_event": threading.Event(), "_response": object(),
         }
@@ -119,7 +119,7 @@ class AppTestCase(unittest.TestCase):
     def test_cancel_model_download_is_idempotent(self):
         event = threading.Event()
         response = Mock()
-        self.runtime.downloads["ggml-base.bin"] = {
+        self.runtime.jobs.downloads["ggml-base.bin"] = {
             "status": "downloading", "progress": 30, "error": None,
             "_cancel_event": event, "_response": response,
         }
@@ -132,14 +132,14 @@ class AppTestCase(unittest.TestCase):
 
     def test_cancelled_download_removes_partial_file(self):
         event = threading.Event()
-        self.runtime.downloads["ggml-base.bin"] = {
+        self.runtime.jobs.downloads["ggml-base.bin"] = {
             "status": "downloading", "progress": 0, "bytes_downloaded": 0,
             "total_bytes": 0, "error": None, "_cancel_event": event, "_response": None,
         }
         fake = FakeResponse(event)
         with patch("toolshub_free_srt.workers.requests.get", return_value=fake):
-            self.runtime.download_model_worker("ggml-base.bin")
-        self.assertEqual(self.runtime.downloads["ggml-base.bin"]["status"], "cancelled")
+            workers.download_model_worker(self.runtime, "ggml-base.bin")
+        self.assertEqual(self.runtime.jobs.downloads["ggml-base.bin"]["status"], "cancelled")
         self.assertFalse(os.path.exists(os.path.join(self.models, "ggml-base.bin.tmp")))
         self.assertFalse(os.path.exists(os.path.join(self.models, "ggml-base.bin")))
         self.assertTrue(fake.closed)
@@ -167,7 +167,7 @@ class AppTestCase(unittest.TestCase):
         self.assertIsNone(error)
     def test_cancelled_gpu_download_stays_cancelled_after_stream_error(self):
         event = threading.Event()
-        self.runtime.gpu_downloads["cuda"] = {
+        self.runtime.jobs.gpu_downloads["cuda"] = {
             "status": "downloading", "progress": 0, "bytes_downloaded": 0,
             "total_bytes": 0, "error": None, "_cancel_event": event, "_response": None,
         }
@@ -182,9 +182,9 @@ class AppTestCase(unittest.TestCase):
         response.iter_content.side_effect = interrupted_stream
         info = {**GPU_BACKENDS_INFO["cuda"], "url": "https://example.invalid/cuda.zip", "sha256": ""}
         with patch.dict(GPU_BACKENDS_INFO, {"cuda": info}), patch("toolshub_free_srt.workers.requests.get", return_value=response):
-            self.runtime.download_gpu_worker("cuda")
-        self.assertEqual(self.runtime.gpu_downloads["cuda"]["status"], "cancelled")
-        self.assertIsNone(self.runtime.gpu_downloads["cuda"]["error"])
+            workers.download_gpu_worker(self.runtime, "cuda")
+        self.assertEqual(self.runtime.jobs.gpu_downloads["cuda"]["status"], "cancelled")
+        self.assertIsNone(self.runtime.jobs.gpu_downloads["cuda"]["error"])
 
     def test_gpu_download_replaces_incomplete_runtime_directory(self):
         version = GPU_BACKENDS_INFO["cuda"]["version"]
@@ -202,14 +202,14 @@ class AppTestCase(unittest.TestCase):
         response = Mock(headers={"content-length": str(len(payload))})
         response.raise_for_status.return_value = None
         response.iter_content.return_value = [payload]
-        self.runtime.gpu_downloads["cuda"] = {
+        self.runtime.jobs.gpu_downloads["cuda"] = {
             "status": "downloading", "progress": 0, "bytes_downloaded": 0,
             "total_bytes": 0, "error": None, "_cancel_event": threading.Event(), "_response": None,
         }
         info = {**GPU_BACKENDS_INFO["cuda"], "url": "https://example.invalid/cuda.zip", "sha256": ""}
         with patch.dict(GPU_BACKENDS_INFO, {"cuda": info}), patch("toolshub_free_srt.workers.requests.get", return_value=response):
-            self.runtime.download_gpu_worker("cuda")
-        self.assertEqual(self.runtime.gpu_downloads["cuda"]["status"], "completed")
+            workers.download_gpu_worker(self.runtime, "cuda")
+        self.assertEqual(self.runtime.jobs.gpu_downloads["cuda"]["status"], "completed")
         self.assertTrue(Path(version_root, "whisper-cli.exe").exists())
         self.assertTrue(Path(version_root, "ggml-cuda.dll").exists())
         self.assertFalse(Path(version_root, "ggml-cpu-cascadelake.dll").exists())
@@ -220,7 +220,7 @@ class AppTestCase(unittest.TestCase):
     def test_cancel_transcription_sets_event_and_terminates_process(self):
         event = threading.Event()
         process = Mock()
-        self.runtime.transcriptions["task-1"] = {
+        self.runtime.jobs.transcriptions["task-1"] = {
             "status": "transcribing", "progress": 25, "logs": [], "error": None,
             "srt_filename": None, "_cancel_event": event, "_process": process,
         }
@@ -231,13 +231,13 @@ class AppTestCase(unittest.TestCase):
         terminate.assert_called_once_with(process)
 
     def test_completed_task_is_not_cancelled(self):
-        self.runtime.transcriptions["done"] = {
+        self.runtime.jobs.transcriptions["done"] = {
             "status": "completed", "progress": 100, "logs": [], "error": None,
             "srt_filename": "done.srt", "_cancel_event": threading.Event(), "_process": None,
         }
         response = self.client.post("/api/transcribe/done/cancel")
         self.assertEqual(response.get_json()["status"], "completed")
-        self.assertFalse(self.runtime.transcriptions["done"]["_cancel_event"].is_set())
+        self.assertFalse(self.runtime.jobs.transcriptions["done"]["_cancel_event"].is_set())
 
     def test_cancelled_worker_cleans_input_wav_and_partial_srt(self):
         task_id = "cleanup"
@@ -248,7 +248,7 @@ class AppTestCase(unittest.TestCase):
             with open(path, "wb") as handle:
                 handle.write(b"partial")
         event = threading.Event()
-        self.runtime.transcriptions[task_id] = {
+        self.runtime.jobs.transcriptions[task_id] = {
             "status": "queued", "progress": 0, "logs": [], "error": None,
             "srt_filename": None, "_cancel_event": event, "_process": None,
         }
@@ -256,8 +256,8 @@ class AppTestCase(unittest.TestCase):
             event.set()
             raise jobs.JobCancelled()
         with patch("toolshub_free_srt.workers.run_ffmpeg_conversion", side_effect=cancel_during_conversion):
-            self.runtime.transcription_worker(task_id, input_path, "ggml-base.bin", "auto", 2)
-        self.assertEqual(self.runtime.transcriptions[task_id]["status"], "cancelled")
+            workers.transcription_worker(self.runtime, task_id, input_path, "ggml-base.bin", "auto", 2)
+        self.assertEqual(self.runtime.jobs.transcriptions[task_id]["status"], "cancelled")
         for path in (input_path, wav_path, srt_path):
             self.assertFalse(os.path.exists(path))
 
@@ -273,13 +273,13 @@ class AppTestCase(unittest.TestCase):
             )
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.get_json()["task_id"], task_id)
-        self.assertEqual(self.runtime.transcriptions[task_id]["status"], "queued")
+        self.assertEqual(self.runtime.jobs.transcriptions[task_id]["status"], "queued")
         thread.return_value.start.assert_called_once()
 
     def test_local_selection_is_opaque_and_preflight_does_not_expose_path(self):
         source = os.path.join(self.temp.name, "outside.mp4")
         Path(source).write_bytes(b"media")
-        with patch.object(self.runtime, "select_local_media_file", return_value=source), patch.object(self.runtime, "probe_media", return_value={"duration_seconds": 60, "estimated_wav_bytes": 1, "recommended_free_bytes": 2, "upload_free_bytes": 3, "output_free_bytes": 3}):
+        with patch("toolshub_free_srt.routes.transcription.select_local_media_file", return_value=source), patch.object(self.runtime, "probe_media", return_value={"duration_seconds": 60, "estimated_wav_bytes": 1, "recommended_free_bytes": 2, "upload_free_bytes": 3, "output_free_bytes": 3}):
             response = self.client.post("/api/local-selection")
         self.assertEqual(response.status_code, 200)
         payload = response.get_json()
@@ -304,14 +304,14 @@ class AppTestCase(unittest.TestCase):
         Path(input_path).write_bytes(b"original")
         Path(wav_path).write_bytes(b"wav")
         event = threading.Event()
-        self.runtime.transcriptions[task_id] = {"status": "queued", "progress": 0, "logs": [], "error": None, "srt_filename": None, "_cancel_event": event, "_process": None}
+        self.runtime.jobs.transcriptions[task_id] = {"status": "queued", "progress": 0, "logs": [], "error": None, "srt_filename": None, "_cancel_event": event, "_process": None}
         with patch("toolshub_free_srt.workers.run_ffmpeg_conversion", side_effect=jobs.JobCancelled()):
-            self.runtime.transcription_worker(task_id, input_path, "ggml-base.bin", "auto", 2, owns_input=False)
+            workers.transcription_worker(self.runtime, task_id, input_path, "ggml-base.bin", "auto", 2, owns_input=False)
         self.assertTrue(os.path.exists(input_path))
         self.assertFalse(os.path.exists(wav_path))
 
     def test_active_transcription_rejects_second_reservation(self):
-        self.runtime.transcriptions["active"] = {"status": "transcribing", "progress": 10, "logs": [], "error": None, "srt_filename": None, "_cancel_event": threading.Event(), "_process": None}
+        self.runtime.jobs.transcriptions["active"] = {"status": "transcribing", "progress": 10, "logs": [], "error": None, "srt_filename": None, "_cancel_event": threading.Event(), "_process": None}
         response = self.client.post("/api/transcribe/reservations")
         self.assertEqual(response.status_code, 409)
 
@@ -332,7 +332,7 @@ class AppTestCase(unittest.TestCase):
             {"from": "โอเพ่นเอไอ", "to": "OpenAI"},
         ]})
         self.assertEqual(response.status_code, 200)
-        self.assertTrue(os.path.exists(self.runtime.GLOSSARY_PATH))
+        self.assertTrue(os.path.exists(self.runtime._glossary_path))
         entries = self.client.get("/api/glossary").get_json()["entries"]
         self.assertEqual(entries[0]["to"], "Premiere Pro")
         self.assertEqual(self.runtime.build_initial_prompt(), "Premiere Pro, OpenAI")
@@ -373,7 +373,7 @@ class AppTestCase(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(self.client.get("/api/preferences").get_json()["threads"], 6)
         self.assertEqual(self.client.get("/api/preferences").get_json()["subtitle_style"]["font_size"], 36.5)
-        self.assertTrue(os.path.exists(self.runtime.PREFERENCES_PATH))
+        self.assertTrue(os.path.exists(self.runtime._preferences_path))
 
     def test_editor_backup_restores_validated_subtitles(self):
         content = "1\n00:00:01,000 --> 00:00:03,000\nข้อความสำรอง\n"
@@ -388,15 +388,15 @@ class AppTestCase(unittest.TestCase):
         restored = self.client.post("/api/editor-backup/restore")
         self.assertEqual(restored.status_code, 200)
         task_id = restored.get_json()["task_id"]
-        self.assertEqual(self.runtime.transcriptions[task_id]["status"], "completed")
-        self.assertFalse(self.runtime.transcriptions[task_id]["has_video"])
+        self.assertEqual(self.runtime.jobs.transcriptions[task_id]["status"], "completed")
+        self.assertFalse(self.runtime.jobs.transcriptions[task_id]["has_video"])
         subtitle = self.client.get(f"/api/subtitles/{task_id}").get_json()["content"]
         self.assertIn("ข้อความสำรอง", subtitle)
 
     def test_eta_is_smoothed_and_internal_clock_is_private(self):
         job = {"_stage_started_at": 10, "_eta_smoothed": None, "eta_seconds": None}
         with patch("toolshub_free_srt.jobs.time.monotonic", return_value=20):
-            self.runtime.update_eta(job, 0.25)
+            jobs.update_eta(job, 0.25)
         self.assertEqual(job["eta_seconds"], 30)
         self.assertNotIn("_stage_started_at", public_state(job))
     def test_whisper_progress_maps_to_transcription_stage_and_eta(self):
@@ -415,7 +415,7 @@ class AppTestCase(unittest.TestCase):
         for path in (current, original):
             with open(path, "w", encoding="utf-8") as subtitle:
                 subtitle.write(content)
-        self.runtime.transcriptions[task_id] = {
+        self.runtime.jobs.transcriptions[task_id] = {
             "status": "completed", "progress": 100, "logs": [], "error": None,
             "srt_filename": f"{task_id}.srt", "_cancel_event": threading.Event(), "_process": None,
         }
@@ -465,7 +465,7 @@ class AppTestCase(unittest.TestCase):
         self.assertEqual(response.status_code, 413)
         self.assertEqual(response.get_json()["code"], "upload_too_large")
         self.assertEqual(os.listdir(self.uploads), [])
-        self.assertEqual(self.runtime.transcriptions[task_id]["status"], "failed")
+        self.assertEqual(self.runtime.jobs.transcriptions[task_id]["status"], "failed")
 
     def test_failed_upload_save_removes_partial_file_and_marks_job_failed(self):
         Path(self.models, "ggml-base.bin").write_bytes(b"model")
@@ -483,7 +483,7 @@ class AppTestCase(unittest.TestCase):
         self.assertEqual(response.status_code, 507)
         self.assertEqual(response.get_json()["code"], "upload_failed")
         self.assertEqual(os.listdir(self.uploads), [])
-        self.assertEqual(self.runtime.transcriptions[task_id]["status"], "failed")
+        self.assertEqual(self.runtime.jobs.transcriptions[task_id]["status"], "failed")
 
     def test_glossary_renderer_uses_dom_value_properties_not_html_interpolation(self):
         source = Path(SOURCE_DIR, "static", "app.js").read_text(encoding="utf-8")
@@ -541,7 +541,7 @@ class AppTestCase(unittest.TestCase):
         self.assertEqual(response.status_code, 404)
 
     def test_whisper_uses_long_prompt_flag_from_glossary(self):
-        self.runtime.transcriptions["prompt"] = {
+        self.runtime.jobs.transcriptions["prompt"] = {
             "status": "queued", "progress": 0, "logs": [], "error": None,
             "srt_filename": None, "_cancel_event": threading.Event(), "_process": None,
         }
@@ -559,7 +559,7 @@ class AppTestCase(unittest.TestCase):
         task_id = "original-copy"
         input_path = os.path.join(self.uploads, "input.mp3")
         Path(input_path).write_bytes(b"audio")
-        self.runtime.transcriptions[task_id] = {
+        self.runtime.jobs.transcriptions[task_id] = {
             "status": "queued", "progress": 0, "logs": [], "error": None,
             "srt_filename": None, "_cancel_event": threading.Event(), "_process": None,
         }
@@ -568,8 +568,8 @@ class AppTestCase(unittest.TestCase):
                 "1\n00:00:00,000 --> 00:00:01,000\nสวัสดี\n", encoding="utf-8"
             )
         with patch("toolshub_free_srt.workers.run_ffmpeg_conversion"), patch("toolshub_free_srt.workers.run_whisper_transcription", side_effect=fake_whisper):
-            self.runtime.transcription_worker(task_id, input_path, "ggml-base.bin", "th", 2)
-        self.assertEqual(self.runtime.transcriptions[task_id]["status"], "completed")
+            workers.transcription_worker(self.runtime, task_id, input_path, "ggml-base.bin", "th", 2)
+        self.assertEqual(self.runtime.jobs.transcriptions[task_id]["status"], "completed")
         self.assertTrue(Path(self.outputs, f"{task_id}.original.srt").exists())
     def test_diagnostics_reports_runtime_paths(self):
         response = self.client.get("/api/diagnostics")
@@ -580,7 +580,7 @@ class AppTestCase(unittest.TestCase):
         self.assertIn("exists", payload["ffprobe"])
         self.assertIn("writable", payload)
     def test_ffmpeg_uses_configured_bundled_executable(self):
-        self.runtime.transcriptions["ffmpeg-path"] = {
+        self.runtime.jobs.transcriptions["ffmpeg-path"] = {
             "status": "queued", "progress": 0, "logs": [], "error": None,
             "srt_filename": None, "_cancel_event": threading.Event(), "_process": None,
         }
@@ -663,7 +663,7 @@ class AppTestCase(unittest.TestCase):
         Path(self.outputs, f"{task_id}.srt").write_text(
             "1\n00:00:00,000 --> 00:00:01,000\nสวัสดี\n", encoding="utf-8"
         )
-        self.runtime.transcriptions[task_id] = {
+        self.runtime.jobs.transcriptions[task_id] = {
             "status": "completed", "progress": 100, "logs": [], "error": None,
             "srt_filename": f"{task_id}.srt", "input_name": "clip.mp4", "has_video": True,
             "_duration_seconds": 1, "_source_path": source_path,
@@ -694,20 +694,20 @@ class AppTestCase(unittest.TestCase):
             })
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.get_json()["render_id"], render_id)
-        self.assertEqual(self.runtime.video_renders[render_id]["status"], "queued")
-        self.assertEqual(self.runtime.video_renders[render_id]["font"], "leelawadee-ui")
-        self.assertEqual(self.runtime.video_renders[render_id]["font_size"], 36.5)
-        self.assertEqual(self.runtime.video_renders[render_id]["outline_width"], 4.25)
-        self.assertEqual(self.runtime.video_renders[render_id]["shadow_depth"], 2.5)
-        self.assertFalse(self.runtime.video_renders[render_id]["background"])
-        self.assertEqual(self.runtime.video_renders[render_id]["margin_v"], 64.5)
-        self.assertEqual(self.runtime.video_renders[render_id]["position"], "middle")
+        self.assertEqual(self.runtime.jobs.video_renders[render_id]["status"], "queued")
+        self.assertEqual(self.runtime.jobs.video_renders[render_id]["font"], "leelawadee-ui")
+        self.assertEqual(self.runtime.jobs.video_renders[render_id]["font_size"], 36.5)
+        self.assertEqual(self.runtime.jobs.video_renders[render_id]["outline_width"], 4.25)
+        self.assertEqual(self.runtime.jobs.video_renders[render_id]["shadow_depth"], 2.5)
+        self.assertFalse(self.runtime.jobs.video_renders[render_id]["background"])
+        self.assertEqual(self.runtime.jobs.video_renders[render_id]["margin_v"], 64.5)
+        self.assertEqual(self.runtime.jobs.video_renders[render_id]["position"], "middle")
         thread.return_value.start.assert_called_once()
 
     def test_video_render_status_hides_internal_source_and_cancel_is_idempotent(self):
         event = threading.Event()
         source = os.path.join(self.temp.name, "source.mp4")
-        self.runtime.video_renders["render"] = {
+        self.runtime.jobs.video_renders["render"] = {
             "status": "queued", "progress": 0, "logs": [], "error": None,
             "video_filename": None, "_cancel_event": event, "_process": None,
             "_source_path": source, "_owns_input": False,
@@ -723,7 +723,7 @@ class AppTestCase(unittest.TestCase):
 
     def test_completed_video_render_is_not_changed_by_late_cancel(self):
         event = threading.Event()
-        self.runtime.video_renders["done-render"] = {
+        self.runtime.jobs.video_renders["done-render"] = {
             "status": "completed", "progress": 100, "logs": [], "error": None,
             "video_filename": "done-render.mp4", "_cancel_event": event, "_process": None,
         }
@@ -737,20 +737,20 @@ class AppTestCase(unittest.TestCase):
         self.seed_video_task()
         event = threading.Event()
         event.set()
-        self.runtime.video_renders["cancel-render"] = {
+        self.runtime.jobs.video_renders["cancel-render"] = {
             "status": "queued", "progress": 0, "logs": [], "error": None,
             "video_filename": None, "_cancel_event": event, "_process": None,
         }
         Path(self.outputs, "cancel-render.tmp.mp4").write_bytes(b"partial")
-        self.runtime.video_render_worker("cancel-render", "video-task", source, True, "leelawadee-ui", 36)
-        self.assertEqual(self.runtime.video_renders["cancel-render"]["status"], "cancelled")
+        workers.video_render_worker(self.runtime, "cancel-render", "video-task", source, True, "leelawadee-ui", 36)
+        self.assertEqual(self.runtime.jobs.video_renders["cancel-render"]["status"], "cancelled")
         self.assertFalse(os.path.exists(source))
         self.assertFalse(Path(self.outputs, "cancel-render.tmp.mp4").exists())
     def test_whisper_invoked_from_app_dir_with_relative_paths(self):
         """Whisper must run from APP_DIR with relative paths so non-ASCII install
         directories (e.g. Thai folder names) do not corrupt argv on Windows."""
         task_id = "relpath-test"
-        self.runtime.transcriptions[task_id] = {
+        self.runtime.jobs.transcriptions[task_id] = {
             "status": "queued", "progress": 0, "logs": [], "error": None,
             "srt_filename": None, "_cancel_event": threading.Event(), "_process": None,
             "_compute_backend": "cpu",
@@ -786,7 +786,7 @@ class AppTestCase(unittest.TestCase):
         """Exit code 3221226505 (0xC000001D STATUS_ILLEGAL_INSTRUCTION) must be
         detected and produce a clear Thai error message about AVX-512."""
         task_id = "avx512-crash"
-        self.runtime.transcriptions[task_id] = {
+        self.runtime.jobs.transcriptions[task_id] = {
             "status": "queued", "progress": 0, "logs": [], "error": None,
             "srt_filename": None, "_cancel_event": threading.Event(), "_process": None,
             "_compute_backend": "cpu",
@@ -810,7 +810,7 @@ class AppTestCase(unittest.TestCase):
     def test_illegal_instruction_signed_exit_code_also_detected(self):
         """Signed -1073741795 (same bits as 0xC000001D) must also be detected."""
         task_id = "avx512-signed"
-        self.runtime.transcriptions[task_id] = {
+        self.runtime.jobs.transcriptions[task_id] = {
             "status": "queued", "progress": 0, "logs": [], "error": None,
             "srt_filename": None, "_cancel_event": threading.Event(), "_process": None,
             "_compute_backend": "cpu",
@@ -877,7 +877,7 @@ class AppTestCase(unittest.TestCase):
                 data={"file": (io.BytesIO(b"media"), "clip.mp4"), "model": "ggml-base.bin"},
             )
         self.assertEqual(response.status_code, 409)
-        self.assertEqual(self.runtime.transcriptions[task_id]["status"], "cancelled")
+        self.assertEqual(self.runtime.jobs.transcriptions[task_id]["status"], "cancelled")
         self.assertEqual(os.listdir(self.uploads), [])
 
     def test_client_disconnect_terminalizes_transcription_across_cancel_orderings(self):
@@ -887,7 +887,7 @@ class AppTestCase(unittest.TestCase):
 
                 def disconnect(_request):
                     if cancel_during_parse:
-                        jobs.request_cancel(self.runtime.transcriptions, self.runtime.state_lock, task_id)
+                        jobs.request_cancel(self.runtime.jobs.transcriptions, self.runtime.jobs.lock, task_id)
                     raise ClientDisconnected()
 
                 with patch("toolshub_free_srt.routes.transcription.read_request_form_files", side_effect=disconnect), \
@@ -897,7 +897,7 @@ class AppTestCase(unittest.TestCase):
                         data={"placeholder": "body"}, content_type="multipart/form-data",
                     )
                 self.assertEqual(response.status_code, 409)
-                self.assertEqual(self.runtime.transcriptions[task_id]["status"], "cancelled")
+                self.assertEqual(self.runtime.jobs.transcriptions[task_id]["status"], "cancelled")
                 worker.assert_not_called()
                 late_cancel = self.client.post(f"/api/transcribe/{task_id}/cancel")
                 self.assertEqual(late_cancel.get_json()["status"], "cancelled")
@@ -915,7 +915,7 @@ class AppTestCase(unittest.TestCase):
 
                 def disconnect(_request):
                     if cancel_during_parse:
-                        jobs.request_cancel(self.runtime.video_renders, self.runtime.state_lock, render_id)
+                        jobs.request_cancel(self.runtime.jobs.video_renders, self.runtime.jobs.lock, render_id)
                     raise ClientDisconnected()
 
                 with patch("toolshub_free_srt.routes.video.read_request_form_files", side_effect=disconnect), \
@@ -925,7 +925,7 @@ class AppTestCase(unittest.TestCase):
                         data={"placeholder": "body"}, content_type="multipart/form-data",
                     )
                 self.assertEqual(response.status_code, 409)
-                self.assertEqual(self.runtime.video_renders[render_id]["status"], "cancelled")
+                self.assertEqual(self.runtime.jobs.video_renders[render_id]["status"], "cancelled")
                 worker.assert_not_called()
                 self.assertTrue(Path(source).exists())
                 self.assertFalse(Path(self.outputs, f"{render_id}.render.srt").exists())
@@ -941,7 +941,7 @@ class AppTestCase(unittest.TestCase):
             )
         self.assertEqual(response.status_code, 400)
         self.assertEqual(response.get_json()["code"], "request_parse_failed")
-        self.assertEqual(self.runtime.transcriptions[task_id]["status"], "failed")
+        self.assertEqual(self.runtime.jobs.transcriptions[task_id]["status"], "failed")
         replacement = self.reserve_transcription()
         self.client.post(f"/api/transcribe/{replacement}/cancel")
     def test_reserved_render_can_be_cancelled_before_start(self):
@@ -949,13 +949,13 @@ class AppTestCase(unittest.TestCase):
         render_id = self.reserve_render()
         response = self.client.post(f"/api/video-render/{render_id}/cancel")
         self.assertEqual(response.get_json()["status"], "cancelled")
-        self.assertTrue(self.runtime.video_renders[render_id]["_cancel_event"].is_set())
+        self.assertTrue(self.runtime.jobs.video_renders[render_id]["_cancel_event"].is_set())
         start = self.client.post(f"/api/video-render/video-task?render_id={render_id}", data={})
         self.assertEqual(start.status_code, 409)
 
     def test_cancellable_probe_terminates_process_tree(self):
         task_id = self.reserve_transcription()
-        job = self.runtime.transcriptions[task_id]
+        job = self.runtime.jobs.transcriptions[task_id]
         process = Mock()
 
         def interrupt_probe(timeout):
@@ -992,7 +992,7 @@ class AppTestCase(unittest.TestCase):
         Path(source).write_bytes(b"video")
         Path(self.models, "ggml-base.bin").write_bytes(b"model")
         selection_id = "private-selection"
-        self.runtime.local_selections[selection_id] = {
+        self.runtime.jobs.local_selections[selection_id] = {
             "path": source,
             "expires_at": runtime_ops.time.monotonic() + 60,
         }
@@ -1004,7 +1004,7 @@ class AppTestCase(unittest.TestCase):
             )
         self.assertEqual(response.status_code, 400)
         self.assertNotIn(source.casefold(), response.get_data(as_text=True).casefold())
-        self.assertNotIn(source.casefold(), str(public_state(self.runtime.transcriptions[task_id])).casefold())
+        self.assertNotIn(source.casefold(), str(public_state(self.runtime.jobs.transcriptions[task_id])).casefold())
         self.assertTrue(Path(source).exists())
 
     def test_render_worker_redacts_ffmpeg_output_with_private_source(self):
@@ -1014,7 +1014,7 @@ class AppTestCase(unittest.TestCase):
         self.seed_video_task(source_path=source)
         subtitle_path = os.path.join(self.outputs, "private-render.render.srt")
         Path(subtitle_path).write_text("1\n00:00:00,000 --> 00:00:01,000\nText\n", encoding="utf-8")
-        self.runtime.video_renders["private-render"] = {
+        self.runtime.jobs.video_renders["private-render"] = {
             "status": "queued", "progress": 0, "logs": [], "error": None,
             "video_filename": None, "_cancel_event": threading.Event(), "_process": None,
             "_source_path": source, "_owns_input": False, "_subtitle_path": subtitle_path,
@@ -1024,10 +1024,10 @@ class AppTestCase(unittest.TestCase):
         process = Mock(stdout=[f"{source}: access denied"])
         process.wait.return_value = 1
         with patch("toolshub_free_srt.workers.subprocess.Popen", return_value=process), patch("toolshub_free_srt.workers.runtime_environment", return_value={}):
-            self.runtime.video_render_worker(
+            workers.video_render_worker(self.runtime, 
                 "private-render", "video-task", source, False, "leelawadee-ui", 36,
             )
-        public = public_state(self.runtime.video_renders["private-render"])
+        public = public_state(self.runtime.jobs.video_renders["private-render"])
         serialized = str(public).casefold()
         self.assertEqual(public["status"], "failed")
         self.assertNotIn(source.casefold(), serialized)
@@ -1066,7 +1066,7 @@ class AppTestCase(unittest.TestCase):
             )
         self.assertEqual(response.status_code, 507)
         self.assertEqual(response.get_json()["code"], "render_capacity_insufficient")
-        self.assertEqual(self.runtime.video_renders[render_id]["status"], "failed")
+        self.assertEqual(self.runtime.jobs.video_renders[render_id]["status"], "failed")
         self.assertTrue(Path(source).exists())
 
     def test_render_with_unknown_dimensions_fails_closed(self):
@@ -1092,7 +1092,7 @@ class AppTestCase(unittest.TestCase):
         Path(subtitle).write_text("1\n00:00:00,000 --> 00:00:01,000\nText\n", encoding="utf-8")
         Path(temporary).write_bytes(b"partial")
         estimate = estimate_render_capacity(len(b"video"), 1, 640, 480)
-        self.runtime.video_renders[render_id] = {
+        self.runtime.jobs.video_renders[render_id] = {
             "status": "queued", "progress": 0, "logs": [], "error": None,
             "video_filename": None, "_cancel_event": threading.Event(), "_process": None,
             "_subtitle_path": subtitle, "_capacity_estimate": estimate, "_private_paths": [],
@@ -1100,11 +1100,11 @@ class AppTestCase(unittest.TestCase):
         process = Mock(stdout=["out_time_ms=1000"])
         critical = RenderCapacityError("render_disk_critical", "critical disk floor")
         with patch("toolshub_free_srt.workers.ensure_render_capacity"), patch("toolshub_free_srt.workers.ensure_render_emergency_capacity", side_effect=critical), patch("toolshub_free_srt.workers.subprocess.Popen", return_value=process), patch("toolshub_free_srt.workers.runtime_environment", return_value={}), patch("toolshub_free_srt.workers.terminate_process_tree") as terminate:
-            self.runtime.video_render_worker(
+            workers.video_render_worker(self.runtime, 
                 render_id, "video-task", source, True, "leelawadee-ui", 36,
             )
-        self.assertEqual(self.runtime.video_renders[render_id]["status"], "failed")
-        self.assertIn("critical disk floor", self.runtime.video_renders[render_id]["error"])
+        self.assertEqual(self.runtime.jobs.video_renders[render_id]["status"], "failed")
+        self.assertIn("critical disk floor", self.runtime.jobs.video_renders[render_id]["error"])
         terminate.assert_called_once_with(process)
         self.assertFalse(Path(source).exists())
         self.assertFalse(Path(subtitle).exists())
@@ -1208,7 +1208,7 @@ class AppTestCase(unittest.TestCase):
 
     def test_expired_and_mismatched_reservations_are_rejected(self):
         task_id = self.reserve_transcription()
-        self.runtime.transcriptions[task_id]["_reservation_expires_at"] = 0
+        self.runtime.jobs.transcriptions[task_id]["_reservation_expires_at"] = 0
         expired = self.client.post(f"/api/transcribe?task_id={task_id}", data={})
         self.assertEqual(expired.status_code, 409)
         self.assertEqual(expired.get_json()["error"]["code"], "reservation_expired")

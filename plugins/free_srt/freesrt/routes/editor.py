@@ -7,7 +7,7 @@ import os
 from flask import jsonify, request, send_file, send_from_directory
 
 from . import json_object_body
-from ..files import atomic_write_json, read_json_object, safe_remove
+from ..files import safe_remove
 from ..glossary import validate_glossary
 from ..subtitles import parse_srt, serialize_srt, serialize_txt, write_srt_atomic
 
@@ -18,19 +18,16 @@ def register_editor_routes(app, runtime):
     @app.route("/api/preferences", methods=["GET", "PUT"])
     def preferences():
         if request.method == "GET":
-            return jsonify(read_json_object(runtime.PREFERENCES_PATH))
+            return jsonify(runtime.read_preferences())
         try:
-            current = read_json_object(runtime.PREFERENCES_PATH)
-            normalized = runtime.normalize_preferences(request.get_json(silent=True) or {}, current)
-            atomic_write_json(runtime.PREFERENCES_PATH, normalized)
-            return jsonify(normalized)
+            return jsonify(runtime.save_preferences(request.get_json(silent=True) or {}))
         except (ValueError, OSError) as error:
             return jsonify(error=str(error)), 400
 
     @app.route("/api/editor-backup", methods=["GET", "PUT", "DELETE"])
     def editor_backup():
         if request.method == "GET":
-            backup = read_json_object(runtime.EDITOR_BACKUP_PATH)
+            backup = runtime.read_editor_backup()
             if not backup:
                 return jsonify(available=False)
             return jsonify(
@@ -38,12 +35,10 @@ def register_editor_routes(app, runtime):
                 cue_count=backup.get("cue_count"), dirty=backup.get("dirty", True),
             )
         if request.method == "DELETE":
-            safe_remove(runtime.EDITOR_BACKUP_PATH)
-            safe_remove(runtime.EDITOR_BACKUP_PATH + ".tmp")
+            runtime.clear_editor_backup()
             return jsonify(available=False)
         try:
-            backup = runtime.normalize_editor_backup(request.get_json(silent=True) or {})
-            atomic_write_json(runtime.EDITOR_BACKUP_PATH, backup)
+            backup = runtime.save_editor_backup(request.get_json(silent=True) or {})
             return jsonify(
                 saved_at=backup["saved_at"], input_name=backup["input_name"],
                 cue_count=backup["cue_count"],
@@ -53,15 +48,11 @@ def register_editor_routes(app, runtime):
 
     @app.route("/api/editor-backup/restore", methods=["POST"])
     def restore_editor_backup():
-        backup = read_json_object(runtime.EDITOR_BACKUP_PATH)
+        backup = runtime.read_editor_backup()
         if not backup:
             return jsonify(error="ไม่พบคำบรรยายสำรอง"), 404
         try:
-            cues = parse_srt(str(backup.get("content", "")))
-            content = serialize_srt(cues)
-            task_id = runtime.restore_editor_backup(
-                backup, content, cues[-1]["end_ms"] / 1000, write_srt_atomic,
-            )
+            task_id = runtime.restore_editor_backup(backup)
             return jsonify(
                 task_id=task_id, has_video=False, input_name=backup.get("input_name"),
                 subtitle_style=backup.get("subtitle_style"), dirty=backup.get("dirty", True),
