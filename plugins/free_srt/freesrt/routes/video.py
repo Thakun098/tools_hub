@@ -9,7 +9,7 @@ from flask import jsonify, request, send_file
 
 from ..capacity import RenderCapacityError, estimate_render_capacity, ensure_render_capacity
 from ..files import safe_media_extension
-from ..jobs import JobCancelled, read_request_form_files, save_upload_cancellable
+from ..jobs import JobCancelled, logs_since, parse_since, read_request_form_files, save_upload_cancellable
 from ..processes import terminate_process_tree
 from ..workers import video_render_worker
 from .prestart import Prestart
@@ -141,7 +141,13 @@ def register_video_routes(app, runtime):
 
     @app.route("/api/video-render/status/<render_id>")
     def get_video_render_status(render_id):
+        try:
+            since = parse_since(request.args.get("since"))
+        except ValueError as error:
+            return jsonify(error=str(error)), 400
         job = runtime.jobs.snapshot("video_render", render_id)
+        if job and since is not None:
+            job["logs"] = logs_since(job, since)
         return (jsonify(job), 200) if job else (jsonify(error="Render job not found"), 404)
 
     @app.route("/api/video-render/<render_id>/cancel", methods=["POST"])

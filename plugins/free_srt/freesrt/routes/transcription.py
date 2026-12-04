@@ -9,7 +9,7 @@ from . import json_object_body
 from .prestart import Prestart
 from ..compute import GPU_BACKENDS_INFO, normalize_compute_mode, normalize_gpu_backend
 from ..files import safe_media_extension
-from ..jobs import JobCancelled, read_request_form_files, save_upload_cancellable
+from ..jobs import JobCancelled, logs_since, parse_since, read_request_form_files, save_upload_cancellable
 from ..model_catalog import MODELS_INFO
 from ..processes import terminate_process_tree
 from ..runtime_ops import select_local_media_file
@@ -43,7 +43,7 @@ def register_transcription_routes(app, runtime):
     def probe_gpu_download(backend):
         if backend not in GPU_BACKENDS_INFO:
             return jsonify(error="ไม่รองรับ GPU backend ที่เลือก"), 400
-        available, error = runtime.probe_gpu_backend(backend)
+        available, error = runtime.probe_gpu_backend(backend, refresh=True)
         return jsonify(backend=backend, available=available, error=error)
     @app.route("/api/compute/backends/<backend>/cancel", methods=["POST"])
     def cancel_gpu_download(backend):
@@ -239,7 +239,13 @@ def register_transcription_routes(app, runtime):
         return jsonify(status=status, message=message)
     @app.route("/api/transcribe/status/<task_id>")
     def get_transcription_status(task_id):
+        try:
+            since = parse_since(request.args.get("since"))
+        except ValueError as error:
+            return jsonify(error=str(error)), 400
         job = runtime.jobs.snapshot("transcription", task_id)
+        if job and since is not None:
+            job["logs"] = logs_since(job, since)
         return (jsonify(job), 200) if job else (jsonify(error="Task not found"), 404)
 
     @app.route("/api/diagnostics")

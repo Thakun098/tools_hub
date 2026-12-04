@@ -279,6 +279,7 @@
 - Invalid model names are rejected before transcription starts.
 - UI language and model explanations were rewritten for non-technical Thai users.
 - Model and transcription finalization now share the state lock with cancellation to avoid contradictory terminal states.
+- Job logs retain the latest 500 lines with an absolute append count; status endpoints support incremental `since` polling, and whisper failure summaries retain bounded output.
 
 ### Cleanup behavior
 
@@ -292,3 +293,5 @@
 - Concurrent transcription jobs are not yet queued or rate-limited.
 - Media validation still relies on FFmpeg; dedicated `ffprobe` validation is planned.
 - Portable `.exe` packaging is planned for the next phase and is not part of this release.
+
+- Model status requests now poll only during active downloads, and GPU runtime probe results are cached per runtime until executable metadata changes; explicit probes refresh the cache.

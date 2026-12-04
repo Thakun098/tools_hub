@@ -41,4 +41,5 @@ def safe_media_extension(filename):
 
 def public_state(job):
     public = {key: value for key, value in job.items() if not key.startswith("_")}
+    public.setdefault("log_total", len(public.get("logs", [])))
     return redact_public_value(public, job)

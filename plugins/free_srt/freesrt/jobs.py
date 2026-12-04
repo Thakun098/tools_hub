@@ -23,6 +23,37 @@ def check_cancelled(job):
 
 TERMINAL_STATUSES = frozenset({"completed", "failed", "cancelled"})
 RESERVATION_TTL_SECONDS = 5 * 60
+LOG_LIMIT = 500
+
+
+def parse_since(value):
+    if value is None:
+        return None
+    if not value or not value.isascii() or not value.isdigit():
+        raise ValueError("since must be a non-negative integer")
+    return int(value)
+
+
+def logs_since(job, since):
+    logs = job.get("logs", [])
+    total = job.get("log_total", len(logs))
+    first_index = total - len(logs)
+    return logs[max(0, since - first_index):] if since < total else []
+
+
+def append_log(job, line, *, public=False):
+    from .diagnostics import redact_diagnostic
+    logs = job.setdefault("logs", [])
+    if "log_total" not in job:
+        job["log_total"] = len(logs)
+    logs.append(redact_diagnostic(line, job) if public else line)
+    job["log_total"] += 1
+    del logs[:-LOG_LIMIT]
+
+
+def append_logs(job, lines):
+    for line in lines:
+        append_log(job, line)
 
 
 class ReservationError(ValueError):
@@ -140,6 +171,11 @@ class JobRegistry:
 
     def add_completed_transcription(self, task_id, job):
         with self.lock:
+            if "log_total" not in job:
+                initial_logs = job.get("logs", [])
+                job["logs"] = []
+                job["log_total"] = 0
+                append_logs(job, initial_logs)
             self.transcriptions[task_id] = job
 
     # Exclusive processing slot
@@ -168,6 +204,7 @@ class JobRegistry:
             "progress": 0,
             "eta_seconds": None,
             "logs": [],
+            "log_total": 0,
             "error": None,
             "_kind": kind,
             "_parent_task_id": parent_task_id,
@@ -284,9 +321,12 @@ class JobRegistry:
         with self.lock:
             check_cancelled(job)
             result = action() if action else None
+            initial_logs = fields.pop("logs", None)
             job.update(fields)
+            if initial_logs is not None:
+                append_logs(job, initial_logs)
             if log:
-                job["logs"].append(log)
+                append_log(job, log)
             return result
 
     def log(self, job, line, public=False):
@@ -295,7 +335,7 @@ class JobRegistry:
             if public:
                 append_public_log(job, line)
             else:
-                job["logs"].append(line)
+                append_log(job, line)
 
     def begin_stage(self, job, status, *, check=False, log=None, **fields):
         with self.lock:
@@ -304,7 +344,7 @@ class JobRegistry:
             job.update(status=status, eta_seconds=None, _eta_smoothed=None,
                        _stage_started_at=time.monotonic(), **fields)
             if log:
-                job["logs"].append(log)
+                append_log(job, log)
 
     def progress(self, job, progress, fraction=None):
         with self.lock:
@@ -350,7 +390,7 @@ class JobRegistry:
             if failed is None or job["_cancel_event"].is_set():
                 job.update(cancelled)
                 if cancel_log:
-                    job["logs"].append(cancel_log)
+                    append_log(job, cancel_log)
             else:
                 job.update(failed)
                 if fail_log:

@@ -6,6 +6,7 @@ process, file, diagnostic, and subtitle helpers are imported from their modules.
 
 import os
 import subprocess
+from collections import deque
 from .jobs import JobCancelled, check_cancelled
 from .processes import process_options, runtime_environment, set_active_process, terminate_process_tree
 from .diagnostics import redact_diagnostic
@@ -152,13 +153,21 @@ def _run_whisper_process(runtime, job, wav_path, model_path, output_base, langua
             raise RuntimeError(f"GPU backend {backend} เปิดใช้งานไม่ได้: {error}") from error
         raise RuntimeError(f"เปิด whisper.cpp ไม่ได้: {error}") from error
     set_active_process(runtime, job, process)
-    output_lines = []
+    output_head = []
+    output_tail = deque(maxlen=5)
+    error_lines = []
+    output_count = 0
     try:
         for raw_line in process.stdout or []:
             check_cancelled(job)
             line = raw_line.strip()
             if line:
-                output_lines.append(line)
+                output_count += 1
+                if len(output_head) < 5:
+                    output_head.append(line)
+                output_tail.append(line)
+                if line.lower().startswith("error:") and len(error_lines) < 50:
+                    error_lines.append(line)
                 jobs.log(job, line, public=True)
                 fraction = parse_whisper_progress(line)
                 if fraction is not None:
@@ -187,13 +196,12 @@ def _run_whisper_process(runtime, job, wav_path, model_path, output_base, langua
         # (73+ lines).  Taking only the tail [-500:] hides the real error and shows only the
         # VAD help section.  Instead: extract explicit "error:" lines first, then fall back to
         # the first few lines of output so the real message is always visible.
-        error_lines = [l for l in output_lines if l.lower().startswith("error:")]
         if error_lines:
             detail = "\n".join(error_lines)
         else:
             # No explicit error: lines – show head + tail of output.
-            head = output_lines[:5]
-            tail = output_lines[-5:] if len(output_lines) > 10 else []
+            head = output_head
+            tail = list(output_tail) if output_count > 10 else []
             detail = "\n".join(head + (["..."] if tail else []) + tail)
         if backend != "cpu":
             raise RuntimeError(f"GPU backend {backend} ล้มเหลว: {detail or 'process returned ' + str(return_code)}")
@@ -254,7 +262,7 @@ def transcription_worker(runtime, task_id, input_path, model_filename, language,
                 if "must end after it starts" not in str(validation_error):
                     raise
                 generated_cues = parse_srt(generated_content, repair_invalid_ranges=True)
-                job["logs"].append("Repaired zero-duration timestamp from Whisper before segmentation")
+                jobs.log(job, "Repaired zero-duration timestamp from Whisper before segmentation")
             raw_original = serialize_srt(generated_cues)
             write_srt_atomic(
                 os.path.join(runtime.OUTPUT_FOLDER, f"{task_id}.original.srt"),
@@ -265,7 +273,7 @@ def transcription_worker(runtime, task_id, input_path, model_filename, language,
                 raise RuntimeError("Subtitle segmentation produced no cues")
             job["segmentation_issues"] = segmentation.issues
             for issue in segmentation.issues:
-                job["logs"].append(
+                jobs.log(job,
                     f"{issue['code']}: cue {issue['cue_index'] + 1} — {issue['message']}"
                 )
             write_srt_atomic(srt_path, serialize_srt(segmentation.cues))

@@ -45,6 +45,8 @@ class Runtime:
         self.FFMPEG_EXE = os.environ.get("FFMPEG_EXE", bundled_ffmpeg if os.path.exists(bundled_ffmpeg) else (shutil.which("ffmpeg") or "ffmpeg"))
         self.FFPROBE_EXE = os.environ.get("FFPROBE_EXE", bundled_ffprobe if os.path.exists(bundled_ffprobe) else (shutil.which("ffprobe") or "ffprobe"))
         self._dll_directory_handles = []
+        self._gpu_probe_cache = {}
+        self._gpu_probe_lock = threading.RLock()
         self.segmentation_config = SegmentationConfig()
         self.jobs = JobRegistry()
 
@@ -62,7 +64,11 @@ class Runtime:
         self.jobs.reopen_admission()
 
     def installed_gpu_runtime(self, backend):
-        return installed_runtime(self.GPU_RUNTIME_FOLDER, backend)
+        installed = installed_runtime(self.GPU_RUNTIME_FOLDER, backend)
+        if not installed:
+            with self._gpu_probe_lock:
+                self._gpu_probe_cache.pop(backend, None)
+        return installed
 
     def add_dll_directory(self, directory):
         """Load DLLs from directory for this process; the handle must stay alive to keep it loaded."""
@@ -131,8 +137,23 @@ class Runtime:
     def probe_media(self, path, job=None):
         return probe_media(self, path, job)
 
-    def probe_gpu_backend(self, backend):
-        return probe_gpu_backend(self, backend)
+    def probe_gpu_backend(self, backend, refresh=False):
+        installed = self.installed_gpu_runtime(backend)
+        if not installed:
+            return False, "ยังไม่ได้ติดตั้ง GPU runtime"
+        executable = installed["executable"]
+        try:
+            stat = os.stat(executable)
+        except OSError:
+            return probe_gpu_backend(self, backend)
+        key = (backend, executable, stat.st_mtime_ns, stat.st_size)
+        with self._gpu_probe_lock:
+            cached = self._gpu_probe_cache.get(backend)
+            if not refresh and cached and cached[0] == key:
+                return cached[1]
+            result = probe_gpu_backend(self, backend)
+            self._gpu_probe_cache[backend] = (key, result)
+            return result
 
     def compute_backend_status(self):
         vendors = detect_gpu_vendors()
