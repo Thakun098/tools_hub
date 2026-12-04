@@ -8,16 +8,21 @@ from .jobs import JobCancelled, check_cancelled
 
 
 def process_options():
-    return {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP} if os.name == "nt" else {"start_new_session": True}
+    if os.name == "nt":
+        return {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.CREATE_NO_WINDOW}
+    return {"start_new_session": True}
 
 
 def runtime_environment(runtime, executable):
     environment = os.environ.copy()
     directories = []
-    for candidate in (os.path.dirname(executable), os.path.dirname(runtime.FFMPEG_EXE), os.path.dirname(runtime.WHISPER_EXE)):
+    candidates = [os.path.dirname(executable)]
+    if runtime is not None:
+        candidates.extend((os.path.dirname(runtime.FFMPEG_EXE), os.path.dirname(runtime.WHISPER_EXE)))
+    for candidate in candidates:
         if candidate and os.path.isdir(candidate) and candidate not in directories:
             directories.append(candidate)
-    if os.name == "nt" and hasattr(os, "add_dll_directory"):
+    if runtime is not None and os.name == "nt" and hasattr(os, "add_dll_directory"):
         for directory in directories:
             runtime.add_dll_directory(directory)
     if directories:

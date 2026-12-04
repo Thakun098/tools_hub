@@ -9,6 +9,7 @@ import subprocess
 from collections import deque
 from .jobs import JobCancelled, check_cancelled
 from .processes import process_options, runtime_environment, set_active_process, terminate_process_tree
+from .encoders import ENCODERS, mark_encoder_failed, select_video_encoder
 from .diagnostics import redact_diagnostic
 from .files import safe_remove
 from .subtitles import parse_srt, serialize_srt, write_srt_atomic
@@ -322,35 +323,52 @@ def video_render_worker(runtime, render_id, task_id, input_path, owns_input, fon
         jobs.begin_stage(
             job, "rendering", check=True, log="กำลังสร้างวิดีโอ MP4 และฝังคำบรรยายด้วย FFmpeg...",
         )
-        command = [
-            runtime.FFMPEG_EXE, "-y", "-hide_banner", "-loglevel", "error", "-i", input_path,
-            "-vf", subtitle_filter, "-c:v", "libx264", "-preset", "medium", "-crf", "20",
-            "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart",
-            "-progress", "pipe:1", "-nostats", temporary_path,
-        ]
-        process = subprocess.Popen(
-            command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
-            encoding="utf-8", errors="ignore", env=runtime_environment(runtime, runtime.FFMPEG_EXE),
-            cwd=runtime.OUTPUT_FOLDER, **process_options(),
-        )
-        set_active_process(runtime, job, process)
-        for raw_line in process.stdout or []:
-            check_cancelled(job)
-            ensure_render_emergency_capacity(
-                runtime.OUTPUT_FOLDER, capacity_estimate.emergency_floor_bytes,
+        encoder_id = select_video_encoder(runtime.FFMPEG_EXE)
+
+        def run_attempt(encoder_args):
+            command = [
+                runtime.FFMPEG_EXE, "-y", "-hide_banner", "-loglevel", "error", "-i", input_path,
+                "-vf", subtitle_filter, *encoder_args,
+                "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart",
+                "-progress", "pipe:1", "-nostats", temporary_path,
+            ]
+            process = subprocess.Popen(
+                command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+                encoding="utf-8", errors="ignore", env=runtime_environment(runtime, runtime.FFMPEG_EXE),
+                cwd=runtime.OUTPUT_FOLDER, **process_options(),
             )
-            line = raw_line.strip()
-            if line.startswith("out_time_ms="):
-                try:
-                    elapsed_seconds = int(line.split("=", 1)[1]) / 1_000_000
-                    fraction = min(1, max(0, elapsed_seconds / duration))
-                    jobs.progress(job, min(99, max(0, int(fraction * 100))), fraction)
-                except ValueError:
-                    pass
-            elif line and not line.startswith(("frame=", "fps=", "stream_", "bitrate=", "total_size=", "out_time_", "dup_frames=", "drop_frames=", "speed=", "progress=")):
-                jobs.log(job, line, public=True)
-        return_code = process.wait()
-        jobs.clear_process(job)
+            set_active_process(runtime, job, process)
+            for raw_line in process.stdout or []:
+                check_cancelled(job)
+                ensure_render_emergency_capacity(
+                    runtime.OUTPUT_FOLDER, capacity_estimate.emergency_floor_bytes,
+                )
+                line = raw_line.strip()
+                if line.startswith("out_time_ms="):
+                    try:
+                        elapsed_seconds = int(line.split("=", 1)[1]) / 1_000_000
+                        fraction = min(1, max(0, elapsed_seconds / duration))
+                        jobs.progress(job, min(99, max(0, int(fraction * 100))), fraction)
+                    except ValueError:
+                        pass
+                elif line and not line.startswith(("frame=", "fps=", "stream_", "bitrate=", "total_size=", "out_time_", "dup_frames=", "drop_frames=", "speed=", "progress=")):
+                    jobs.log(job, line, public=True)
+            return_code = process.wait()
+            jobs.clear_process(job)
+            check_cancelled(job)
+            return return_code
+
+        encoder_args = dict(ENCODERS)[encoder_id]
+        return_code = run_attempt(encoder_args)
+        if return_code != 0 and encoder_id != "libx264":
+            safe_remove(temporary_path)
+            jobs.log(job, f"Video encoder {encoder_id} failed; retrying with libx264.", public=True)
+            mark_encoder_failed(runtime.FFMPEG_EXE, encoder_id)
+            jobs.progress(job, 0, 0)
+            encoder_id = "libx264"
+            return_code = run_attempt(dict(ENCODERS)[encoder_id])
+        if return_code != 0:
+            raise RuntimeError("FFmpeg could not create a video with subtitles")
 
         def publish_video():
             # Runs inside jobs.commit, after the cancel check and under the registry lock.
@@ -360,6 +378,7 @@ def video_render_worker(runtime, render_id, task_id, input_path, owns_input, fon
         jobs.commit(
             job, publish_video, log="สร้างวิดีโอพร้อมซับเสร็จแล้ว",
             status="completed", progress=100, eta_seconds=0, video_filename=f"{render_id}.mp4",
+            video_encoder=encoder_id,
         )
     except JobCancelled:
         safe_remove(temporary_path)
