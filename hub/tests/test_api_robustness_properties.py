@@ -52,8 +52,7 @@ class ApiRobustnessProperties(unittest.TestCase):
         task_id = str(uuid.uuid4())
         with open(os.path.join(self.srt_runtime.OUTPUT_FOLDER, f"{task_id}.srt"), "w", encoding="utf-8") as srt:
             srt.write("1\n00:00:00,000 --> 00:00:01,000\nhello\n")
-        with self.srt_runtime.state_lock:
-            self.srt_runtime.transcriptions[task_id] = {"status": "completed", "srt_filename": f"{task_id}.srt"}
+        self.srt_runtime.jobs.add_completed_transcription(task_id, {"status": "completed", "srt_filename": f"{task_id}.srt"})
         return task_id
 
     @PROPERTY

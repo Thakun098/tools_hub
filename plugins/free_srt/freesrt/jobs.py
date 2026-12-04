@@ -96,6 +96,7 @@ class JobRegistry:
         self.transcriptions = {}
         self.video_renders = {}
         self.local_selections = {}
+        self.admission_closed = False
 
     def _registry(self, kind):
         return {
@@ -193,10 +194,22 @@ class JobRegistry:
         with self.lock:
             return self._busy(exclude_transcription, exclude_render)
 
+    def close_admission(self):
+        """Refuse new jobs from now on; return False and stay open when a job is active."""
+        with self.lock:
+            if self._busy():
+                return False
+            self.admission_closed = True
+            return True
+
+    def reopen_admission(self):
+        with self.lock:
+            self.admission_closed = False
+
     def reserve_transcription(self):
         """Reserve the processing slot; return the task id, or None when busy."""
         with self.lock:
-            if self._busy():
+            if self.admission_closed or self._busy():
                 return None
             return self._reserve("transcription")
 
@@ -211,7 +224,7 @@ class JobRegistry:
                 return None, "not_ready"
             if not task.get("has_video"):
                 return None, "no_video"
-            if self._busy():
+            if self.admission_closed or self._busy():
                 return None, "busy"
             return self._reserve("video_render", parent_task_id=task_id), None
 

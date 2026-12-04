@@ -3,6 +3,7 @@
 from dataclasses import dataclass
 import importlib.util
 import json
+import logging
 import os
 import re
 import sys
@@ -12,11 +13,13 @@ import types
 from flask import Blueprint, Flask
 
 
-PLUGIN_ID_RE = re.compile(r"^[a-z][a-z0-9_]*$")
+log = logging.getLogger("hub")
+PLUGIN_ID_RE =re.compile(r"^[a-z][a-z0-9_]*$")
 PACKAGE_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 MODULE_RE = re.compile(r"^(?:__init__|[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*)$")
 PLUGIN_ADAPTER_VERSION = "1.0.0"
-REQUIRED_FIELDS = {"id", "name", "version", "adapter_version", "url_prefix", "entry_point", "python_package"}
+INSTALLER_WORK_PREFIXES = (".install-", ".backup-")
+REQUIRED_FIELDS ={"id", "name", "version", "adapter_version", "url_prefix", "entry_point", "python_package"}
 
 
 @dataclass(frozen=True)
@@ -73,6 +76,8 @@ def discover_plugins(plugin_roots):
         if not root or not os.path.isdir(root):
             continue
         for entry in sorted(os.listdir(root)):
+            if entry.startswith(INSTALLER_WORK_PREFIXES):
+                continue
             plugin_dir = os.path.abspath(os.path.join(root, entry))
             manifest_path = os.path.join(plugin_dir, "plugin.json")
             if not os.path.isdir(plugin_dir) or not os.path.isfile(manifest_path):
@@ -170,6 +175,11 @@ def _preflight_blueprint(app, plugin, blueprint):
 
 
 
+def entry_point_path(plugin_dir, entry_point):
+    module_file = entry_point.split(":")[0]
+    return os.path.join(plugin_dir, "__init__.py" if module_file == "__init__" else module_file.replace(".", os.sep) + ".py")
+
+
 def load_plugin(app, plugin, hub_paths):
     validate_manifest(plugin, plugin["_dir"])
     _ensure_adapter_namespace()
@@ -177,11 +187,8 @@ def load_plugin(app, plugin, hub_paths):
     adapter_name = f"toolshub_plugins.{plugin['id']}"
     try:
         _load_package(plugin)
-        module_file, function_name = plugin["entry_point"].split(":")
-        module_path = os.path.join(
-            plugin["_dir"],
-            "__init__.py" if module_file == "__init__" else module_file.replace(".", os.sep) + ".py",
-        )
+        module_path = entry_point_path(plugin["_dir"], plugin["entry_point"])
+        function_name = plugin["entry_point"].split(":")[1]
         if not os.path.isfile(module_path):
             raise ValueError("plugin entry point file is missing")
         spec = importlib.util.spec_from_file_location(adapter_name, module_path)
@@ -231,8 +238,8 @@ def load_all_plugins(app, plugins, hub_paths):
             continue
         try:
             load_plugin(app, plugin, hub_paths)
-            print(f"[hub] Loaded plugin: {plugin['name']} v{plugin['version']} at {plugin['url_prefix']}")
+            log.info("Loaded plugin: %s v%s at %s", plugin["name"], plugin["version"], plugin["url_prefix"])
         except Exception as error:
             _plugin_error(plugin, error)
-            print(f"[hub] ERROR loading plugin '{plugin['id']}': {error}")
-            traceback.print_exc()
+            plugin["_error_detail"] = traceback.format_exc()
+            log.error("ERROR loading plugin '%s': %s\n%s", plugin["id"], error, plugin["_error_detail"])

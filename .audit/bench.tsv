@@ -1,0 +1,7 @@
+time	label	metric	value
+2026-12-04T09:17:51	baseline-pre-T0	dev_start_to_health_s	3.323
+2026-12-04T09:17:51	baseline-pre-T0	packaged_start_to_health_s	1.114
+2026-12-04T09:17:51	baseline-pre-T0	packaged_dir_mb	26.323
+2026-12-04T09:27:32	after-T0-T1-partial	dev_start_to_health_s	2.770
+2026-12-04T09:27:32	after-T0-T1-partial	packaged_start_to_health_s	0.564
+2026-12-04T09:27:32	after-T0-T1-partial	packaged_dir_mb	26.323

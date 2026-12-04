@@ -54,6 +54,13 @@ class Runtime:
     def has_model(self, filename):
         return filename in MODELS_INFO and os.path.exists(self.model_path(filename))
 
+    def prepare_restart(self):
+        """Hub restart hook: stop taking jobs, or return False while one is running."""
+        return self.jobs.close_admission()
+
+    def cancel_restart(self):
+        self.jobs.reopen_admission()
+
     def installed_gpu_runtime(self, backend):
         return installed_runtime(self.GPU_RUNTIME_FOLDER, backend)
 

@@ -67,62 +67,101 @@ function pluginShortName(name) {
     return name.split(/\s+/).map(w => w[0]).join('').toUpperCase().slice(0, 3);
 }
 
+function el(tag, className, text) {
+    const node = document.createElement(tag);
+    if (className) node.className = className;
+    if (text !== undefined) node.textContent = text;
+    return node;
+}
+
+function pluginTags(plugin) {
+    if (plugin.loaded) return [el('span', 'tag green', 'Installed'), el('span', 'tag', `v${plugin.version}`)];
+    if (plugin.error) return [el('span', 'tag danger', 'Error')];
+    return [el('span', 'tag', `v${plugin.version}`)];
+}
+
+function pluginAction(plugin) {
+    if (plugin.loaded) {
+        const button = el('button', 'button small ghost', 'Launch');
+        button.addEventListener('click', () => {
+            showToast(`Launching ${plugin.name}…`);
+            setTimeout(() => { window.location.href = `${plugin.url_prefix}/`; }, 300);
+        });
+        return button;
+    }
+    const button = el('button', 'button small', plugin.error ? 'Error' : 'Not available');
+    button.disabled = true;
+    return button;
+}
+
+function pluginErrorDetails(plugin) {
+    const details = el('details', 'tool-error');
+    details.append(el('summary', '', plugin.error), el('pre', '', plugin.error_detail || plugin.error));
+    return details;
+}
+
 function renderPlugins(list) {
     const container = $('tool-list');
-    container.innerHTML = '';
+    container.replaceChildren();
+    $('nav-library-count').textContent = String(list.length);
     if (!list.length) {
         $('empty-state').style.display = 'block';
-        $('panel-meta').textContent = 'No plugins found';
+        $('panel-meta').textContent = 'No plugins installed yet. Use “Install a plugin” to add one.';
         return;
     }
     $('empty-state').style.display = 'none';
     const installed = list.filter(p => p.loaded).length;
-    $('panel-meta').textContent = `${list.length} programs · ${installed} installed`;
-    $('nav-update-count').textContent = '0';
+    const failed = list.filter(p => p.error).length;
+    $('panel-meta').textContent = `${list.length} programs · ${installed} ready` + (failed ? ` · ${failed} failed to load` : '');
 
     list.forEach(plugin => {
-        const row = document.createElement('article');
-        row.className = 'tool-row';
+        const row = el('article', 'tool-row');
         row.dataset.tool = plugin.name.toLowerCase();
         row.dataset.installed = String(plugin.loaded);
 
-        const gradient = ICON_GRADIENTS[plugin.id] || ICON_FALLBACK;
-        const short = pluginShortName(plugin.name);
-        const tags = plugin.loaded
-            ? `<span class="tag green">Installed</span><span class="tag">v${plugin.version}</span>`
-            : plugin.error
-                ? `<span class="tag" style="color:var(--danger)">Error</span>`
-                : `<span class="tag">v${plugin.version}</span>`;
+        const icon = el('div', 'tool-icon', plugin.icon || pluginShortName(plugin.name));
+        icon.style.background = ICON_GRADIENTS[plugin.id] || ICON_FALLBACK;
 
-        const statusText = plugin.loaded ? 'Ready' : (plugin.error ? 'Failed' : 'Available');
-        const buttonHtml = plugin.loaded
-            ? `<button class="button small ghost launch-btn" data-url="${plugin.url_prefix}/">Launch</button>`
-            : plugin.error
-                ? `<button class="button small" disabled title="${plugin.error}">Error</button>`
-                : `<button class="button small" disabled>Not available</button>`;
+        const info = el('div', 'tool-info');
+        const tags = el('div', 'tool-tags');
+        tags.append(...pluginTags(plugin));
+        info.append(el('div', 'tool-name', plugin.name), el('div', 'tool-desc', plugin.description), tags);
+        if (plugin.error) info.append(pluginErrorDetails(plugin));
 
-        row.innerHTML = `
-            <div class="tool-icon" style="background:${gradient}">${plugin.icon || short}</div>
-            <div class="tool-info">
-                <div class="tool-name">${plugin.name}</div>
-                <div class="tool-desc">${plugin.description}</div>
-                <div class="tool-tags">${tags}</div>
-            </div>
-            <div class="tool-actions">
-                <div class="status">${statusText}</div>
-                ${buttonHtml}
-            </div>`;
+        const actions = el('div', 'tool-actions');
+        actions.append(el('div', 'status', plugin.loaded ? 'Ready' : (plugin.error ? 'Failed' : 'Available')), pluginAction(plugin));
+
+        row.append(icon, info, actions);
         container.appendChild(row);
     });
-
-    // Attach launch handlers
-    document.querySelectorAll('.launch-btn').forEach(btn => {
-        btn.addEventListener('click', () => {
-            showToast(`Launching ${btn.closest('.tool-row').querySelector('.tool-name').textContent}…`);
-            setTimeout(() => { window.location.href = btn.dataset.url; }, 300);
-        });
-    });
 }
+
+// ── Plugin install ───────────────────────────────────────────────
+const installForm = $('install-form');
+installForm.addEventListener('submit', async event => {
+    event.preventDefault();
+    const file = $('install-file').files[0];
+    const status = $('install-status');
+    if (!file) { status.textContent = 'Choose a plugin ZIP first.'; return; }
+    const body = new FormData();
+    body.append('package', file);
+    const button = $('install-submit');
+    button.disabled = true;
+    status.textContent = `Installing ${file.name}…`;
+    try {
+        const response = await fetch('/api/hub/plugins/install', { method: 'POST', body, headers: { 'X-Tools-Hub': '1' } });
+        const result = await response.json().catch(() => ({ error: `Install failed (HTTP ${response.status})` }));
+        if (!response.ok) throw new Error(result.error);
+        status.textContent = `Installed ${result.name} v${result.version}. Restart Tools Hub to load it.`;
+        $('restart-hub').hidden = false;
+        installForm.reset();
+        showToast(`${result.name} installed`);
+    } catch (error) {
+        status.textContent = error.message;
+    } finally {
+        button.disabled = false;
+    }
+});
 
 // ── Fetch plugins from Hub API ───────────────────────────────────
 async function fetchPlugins() {
@@ -138,15 +177,34 @@ async function fetchPlugins() {
     }
 }
 
+$('restart-hub').addEventListener('click', async () => {
+    if (!confirm('Restart Tools Hub now? Unsaved work in open tool pages may be lost.')) return;
+    const status = $('install-status');
+    $('restart-hub').disabled = true;
+    try {
+        const response = await fetch('/api/hub/restart', { method: 'POST', headers: { 'X-Tools-Hub': '1' } });
+        const result = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(result.error || `Restart failed (HTTP ${response.status})`);
+        status.textContent = 'Restarting Tools Hub…';
+        for (let attempt = 0; attempt < 60; attempt++) {
+            await new Promise(resolve => setTimeout(resolve, 500));
+            try {
+                const health = await (await fetch('/api/hub/health', { cache: 'no-store' })).json();
+                if (health.app === 'tools-hub' && health.instance_id !== result.instance_id) { window.location.reload(); return; }
+            } catch (_) { /* server is still coming back */ }
+        }
+        throw new Error('Tools Hub did not come back. Start it again from ToolsHub.exe.');
+    } catch (error) {
+        status.textContent = error.message;
+        $('restart-hub').disabled = false;
+    }
+});
+
 // ── Init ─────────────────────────────────────────────────────────
 (function init() {
     // Restore saved theme
     const saved = localStorage.getItem('tools-hub-theme');
     if (saved && themeNames.includes(saved)) setTheme(saved);
-
-    // Hide update banner (no update system yet)
-    const banner = $('update-banner');
-    if (banner) banner.style.display = 'none';
 
     // Load plugins
     fetchPlugins();
