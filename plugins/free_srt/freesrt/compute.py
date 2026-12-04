@@ -79,10 +79,10 @@ def normalize_gpu_backend(value):
     return value
 
 
-def runtime_root(app_dir, backend):
+def runtime_root(runtimes_folder, backend):
     if backend not in GPU_BACKENDS_INFO:
         raise ValueError("ไม่รองรับ GPU backend ที่เลือก")
-    return os.path.join(app_dir, "gpu-runtimes", backend, GPU_RUNTIME_VERSION)
+    return os.path.join(runtimes_folder, backend, GPU_RUNTIME_VERSION)
 
 
 def runtime_executable(root):
@@ -110,10 +110,10 @@ def runtime_manifest(root):
         return None
 
 
-def installed_runtime(app_dir, backend):
+def installed_runtime(runtimes_folder, backend):
     if backend not in GPU_BACKENDS_INFO:
         return None
-    root = runtime_root(app_dir, backend)
+    root = runtime_root(runtimes_folder, backend)
     executable = runtime_executable(root)
     if not executable:
         return None

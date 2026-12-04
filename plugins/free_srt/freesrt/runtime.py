@@ -55,7 +55,7 @@ class Runtime:
         return filename in MODELS_INFO and os.path.exists(self.model_path(filename))
 
     def installed_gpu_runtime(self, backend):
-        return installed_runtime(os.path.dirname(self.GPU_RUNTIME_FOLDER), backend)
+        return installed_runtime(self.GPU_RUNTIME_FOLDER, backend)
 
     def add_dll_directory(self, directory):
         """Load DLLs from directory for this process; the handle must stay alive to keep it loaded."""

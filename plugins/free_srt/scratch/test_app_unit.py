@@ -52,7 +52,7 @@ class AppTestCase(unittest.TestCase):
         self.models = os.path.join(self.temp.name, "models")
         self.outputs = os.path.join(self.temp.name, "outputs")
         self.data = os.path.join(self.temp.name, "data")
-        self.gpu_runtimes = os.path.join(self.temp.name, "gpu-runtimes")
+        self.gpu_runtimes = os.path.join(self.temp.name, "runtimes", "free_srt")
         for folder in (self.uploads, self.models, self.outputs, self.data, self.gpu_runtimes):
             os.makedirs(folder)
         self.original_paths = self.runtime.UPLOAD_FOLDER, self.runtime.MODEL_FOLDER, self.runtime.OUTPUT_FOLDER, self.runtime.DATA_FOLDER, self.runtime._glossary_path, self.runtime._preferences_path, self.runtime._editor_backup_path, self.runtime.GPU_RUNTIME_FOLDER
@@ -211,6 +211,7 @@ class AppTestCase(unittest.TestCase):
             installers.download_gpu_worker(self.runtime, "cuda")
         self.assertEqual(self.runtime.jobs.gpu_downloads["cuda"]["status"], "completed")
         self.assertTrue(Path(version_root, "whisper-cli.exe").exists())
+        self.assertEqual(self.runtime.installed_gpu_runtime("cuda")["root"], str(version_root))
         self.assertTrue(Path(version_root, "ggml-cuda.dll").exists())
         self.assertFalse(Path(version_root, "ggml-cpu-cascadelake.dll").exists())
         self.assertFalse(Path(version_root, "bench.exe").exists())
