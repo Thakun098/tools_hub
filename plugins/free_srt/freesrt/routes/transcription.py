@@ -8,13 +8,13 @@ from flask import jsonify, render_template, request
 from . import json_object_body
 from .prestart import Prestart
 from ..compute import GPU_BACKENDS_INFO, normalize_compute_mode, normalize_gpu_backend
-from ..engines import model_engine
+from ..engines import ENGINES_INFO, engine_info, model_engine
 from ..files import safe_media_extension
 from ..jobs import JobCancelled, logs_since, parse_since, read_request_form_files, save_upload_cancellable
-from ..model_catalog import MODELS_INFO
+from ..model_catalog import MODELS_INFO, model_download_info
 from ..processes import terminate_process_tree
 from ..runtime_ops import FileDialogBusyError, select_local_media_file
-from ..installers import download_gpu_worker, download_model_worker
+from ..installers import download_engine_worker, download_gpu_worker, download_model_worker
 from ..workers import _report_transcription_task, transcription_worker
 
 
@@ -27,6 +27,40 @@ def register_transcription_routes(app, runtime):
     @app.route("/")
     def index():
         return render_template("index.html", base_url=runtime.URL_PREFIX)
+
+    @app.route("/api/engines")
+    def get_engines():
+        return jsonify(runtime.engine_status())
+
+    @app.route("/api/engines/<engine>/download", methods=["POST"])
+    def start_engine_download(engine):
+        if engine not in ENGINES_INFO or engine == "whisper":
+            return jsonify(error="ไม่รองรับการดาวน์โหลดเอนจินที่เลือก"), 400
+        info = engine_info(engine)
+        if not info.get("url"):
+            return jsonify(error="ยังไม่ได้เปิดให้ดาวน์โหลดเอนจินรุ่นนี้"), 503
+        if runtime.installed_engine_runtime(engine):
+            return jsonify(status="installed", engine=engine)
+        running = runtime.jobs.start_download("engine_download", engine)
+        if running:
+            return jsonify(status=running, engine=engine)
+        threading.Thread(target=download_engine_worker, args=(runtime, engine), daemon=True).start()
+        return jsonify(status="downloading", engine=engine)
+
+    @app.route("/api/engines/<engine>/cancel", methods=["POST"])
+    def cancel_engine_download(engine):
+        if engine not in ENGINES_INFO:
+            return jsonify(error="ไม่รองรับเอนจินที่เลือก"), 400
+        status, response = runtime.jobs.cancel_download("engine_download", engine)
+        if status is None:
+            return jsonify(status="not_downloaded")
+        if response is not None:
+            response.close()
+        return jsonify(status=status)
+
+    @app.route("/api/engines/download-status")
+    def get_engine_download_status():
+        return jsonify(runtime.jobs.snapshots("engine_download"))
 
     @app.route("/api/compute/backends")
     def get_compute_backends():
@@ -69,7 +103,8 @@ def register_transcription_routes(app, runtime):
     def get_models():
         result = []
         downloads = runtime.jobs.snapshots("download")
-        for filename, info in MODELS_INFO.items():
+        for filename in MODELS_INFO:
+            info = model_download_info(filename)
             model_job = downloads.get(filename)
             exists = runtime.has_model(filename)
             status, progress = ("downloaded", 100) if exists else ("not_downloaded", 0)

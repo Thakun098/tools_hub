@@ -11,7 +11,7 @@ PAXA_RUNTIME_VERSION = os.environ.get("FREESRT_PAXA_RUNTIME_VERSION", "0.1.0-fre
 
 DEFAULT_PAXA_RUNTIME_URL = (
     "https://github.com/Thakun098/freesrt-runtimes/releases/download/"
-    f"paxa-{PAXA_RUNTIME_VERSION}/FreeSRT-paxa-win-x64-{PAXA_RUNTIME_VERSION}.zip"
+    f"paxa-{PAXA_RUNTIME_VERSION}/FreeSRT-paxa-cpu-win-x64-{PAXA_RUNTIME_VERSION}.zip"
 )
 
 
@@ -52,6 +52,22 @@ def normalize_engine(value):
     if engine not in ENGINES:
         raise ValueError(f"ไม่รองรับเอนจินถอดเสียงที่เลือก: {value}")
     return engine
+
+
+def engine_info(engine):
+    engine = normalize_engine(engine)
+    info = dict(ENGINES_INFO[engine])
+    if engine == "paxa":
+        url = os.environ.get("FREESRT_PAXA_RUNTIME_URL")
+        sha256 = os.environ.get("FREESRT_PAXA_RUNTIME_SHA256")
+        size = os.environ.get("FREESRT_PAXA_RUNTIME_SIZE")
+        if url is not None:
+            info["url"] = url.strip() or info.get("url", "")
+        if sha256 is not None:
+            info["sha256"] = sha256.strip().lower()
+        if size is not None:
+            info["size"] = size.strip() or info.get("size", "")
+    return info
 
 
 def model_engine(model_filename, models_info=MODELS_INFO):

@@ -63,8 +63,8 @@ def normalize_archive_member(name):
     normalized = str(name).replace("\\", "/")
     if not normalized or normalized.endswith("/"):
         return None
-    if normalized.startswith("/") or re.match(r"^[A-Za-z]:/", normalized):
-        raise RuntimePolicyError("GPU runtime archive contains an absolute path.")
+    if normalized.startswith("/") or re.match(r"^[A-Za-z]:", normalized):
+        raise RuntimePolicyError("Archive contains an absolute or drive-qualified path.")
     path = PurePosixPath(normalized)
     if any(part in ("", ".", "..") for part in path.parts):
         raise RuntimePolicyError("GPU runtime archive contains an unsafe path.")

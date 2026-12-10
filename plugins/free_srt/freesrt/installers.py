@@ -1,4 +1,4 @@
-"""Install what transcription needs: Whisper models and GPU runtimes.
+"""Install what transcription needs: models, GPU runtimes, and engine runtimes.
 
 Each install streams one download into a temporary file, verifies it, and swaps
 it into place only through ``jobs.commit``, so a cancel never leaves a half
@@ -6,18 +6,21 @@ installed model or runtime behind.
 """
 
 import os
+from pathlib import Path
 import shutil
 import subprocess
 import tempfile
+import zipfile
 
 import requests
 
 from .compute import GPU_BACKENDS_INFO, sha256_file
+from .engines import engine_info, engine_runtime_root, find_engine_executable
 from .files import safe_remove
 from .jobs import JobCancelled, check_cancelled
-from .model_catalog import MODELS_INFO
+from .model_catalog import model_download_info
 from .processes import runtime_environment
-from .runtime_policy import extract_runtime_archive
+from .runtime_policy import RuntimePolicyError, extract_runtime_archive, normalize_archive_member
 
 DOWNLOAD_CANCELLED = {"status": "cancelled", "progress": 0, "error": None}
 GPU_BACKEND_MARKERS = {
@@ -52,13 +55,194 @@ def _settle_failure(jobs, job, error):
         jobs.settle(job, cancelled=DOWNLOAD_CANCELLED, failed={"status": "failed", "error": str(error)})
 
 
+def _extract_zip_safely(archive_path, destination, job=None):
+    destination_root = Path(destination).resolve()
+    destination_root.mkdir(parents=True, exist_ok=True)
+    try:
+        with zipfile.ZipFile(archive_path) as archive:
+            for info in archive.infolist():
+                if job is not None:
+                    check_cancelled(job)
+                mode = (info.external_attr >> 16) & 0o170000
+                if mode == 0o120000:
+                    raise RuntimePolicyError(f"Archive contains a symlink: {info.filename}")
+                member = normalize_archive_member(info.filename)
+                if member is None:
+                    continue
+                target = (destination_root / Path(*member.parts)).resolve()
+                try:
+                    target.relative_to(destination_root)
+                except ValueError as error:
+                    raise RuntimePolicyError(f"Archive member escapes destination: {info.filename}") from error
+                target.parent.mkdir(parents=True, exist_ok=True)
+                with archive.open(info) as source, open(target, "wb") as output:
+                    shutil.copyfileobj(source, output)
+    except zipfile.BadZipFile as error:
+        raise RuntimeError("ไฟล์ ZIP ไม่ถูกต้องหรือเสียหาย") from error
+
+
+def _swap_directory_atomically(staging, target):
+    backup = None
+    if os.path.lexists(target):
+        backup = f"{target}.prev-{os.getpid()}-{id(staging)}"
+        if os.path.isdir(backup):
+            shutil.rmtree(backup, ignore_errors=True)
+        elif os.path.lexists(backup):
+            safe_remove(backup)
+        os.replace(target, backup)
+    try:
+        os.replace(staging, target)
+    except Exception:
+        if backup and os.path.lexists(backup) and not os.path.lexists(target):
+            try:
+                os.replace(backup, target)
+            except OSError:
+                pass
+        raise
+    if backup:
+        if os.path.isdir(backup):
+            shutil.rmtree(backup, ignore_errors=True)
+        else:
+            safe_remove(backup)
+
+
+def probe_engine_executable(runtime, executable):
+    kwargs = {}
+    if os.name == "nt":
+        kwargs["creationflags"] = subprocess.CREATE_NO_WINDOW
+    try:
+        result = subprocess.run(
+            [executable, "--help"],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            env=runtime_environment(None, executable),
+            cwd=os.path.dirname(executable) or None,
+            timeout=15,
+            check=False,
+            **kwargs,
+        )
+    except (OSError, subprocess.SubprocessError) as error:
+        return False, str(error)
+    if result.returncode == 0:
+        return True, None
+    output = b""
+    for value in (result.stderr, result.stdout):
+        if isinstance(value, bytes):
+            output += value
+        elif value:
+            output += str(value).encode("utf-8", errors="ignore")
+    detail = output.decode("utf-8", errors="ignore").strip()
+    return False, detail[-500:] or f"process returned {result.returncode}"
+
+
+def download_engine_worker(runtime, engine):
+    jobs = runtime.jobs
+    job = jobs.job("engine_download", engine)
+    archive_path = None
+    staging = None
+
+    def cleanup():
+        nonlocal staging
+        safe_remove(archive_path)
+        if staging:
+            shutil.rmtree(staging, ignore_errors=True)
+            staging = None
+
+    try:
+        if engine != "paxa":
+            raise ValueError("ไม่รองรับการดาวน์โหลดเอนจินที่เลือก")
+        info = engine_info(engine)
+        if not info.get("url"):
+            raise RuntimeError("ยังไม่ได้ตั้งค่า URL ของเอนจินสำหรับรุ่นนี้")
+        if runtime.installed_engine_runtime(engine):
+            jobs.update(job, status="completed", progress=100, error=None)
+            return
+        version_root = engine_runtime_root(runtime.GPU_RUNTIME_FOLDER, engine)
+        parent = os.path.dirname(version_root)
+        os.makedirs(parent, exist_ok=True)
+        archive_path = os.path.join(parent, f"{info['version']}.tmp.zip")
+        _stream_download(jobs, job, info["url"], archive_path, 60)
+        check_cancelled(job)
+        expected_hash = str(info.get("sha256") or "").lower()
+        if expected_hash and sha256_file(archive_path).lower() != expected_hash:
+            raise RuntimeError("ตรวจสอบ checksum ของเอนจินไม่ผ่าน")
+        staging = tempfile.mkdtemp(prefix=".engine-runtime-", dir=parent)
+        _extract_zip_safely(archive_path, staging, job=job)
+        safe_remove(archive_path)
+        staged_exe = find_engine_executable(staging, info["executable_name"])
+        if not staged_exe:
+            raise RuntimeError(f"ไม่พบไฟล์ {info['executable_name']} ในแพ็กเกจเอนจิน")
+        ok, detail = probe_engine_executable(runtime, staged_exe)
+        if not ok:
+            raise RuntimeError(f"ไม่สามารถเริ่มต้นเอนจินที่ดาวน์โหลดได้: {detail}")
+
+        def install():
+            nonlocal staging
+            _swap_directory_atomically(staging, version_root)
+            staging = None
+
+        jobs.commit(job, install, status="completed", progress=100, error=None)
+    except Exception as error:
+        cleanup()
+        _settle_failure(jobs, job, error)
+    finally:
+        cleanup()
+
+
 def download_model_worker(runtime, filename):
     jobs = runtime.jobs
     job = jobs.job("download", filename)
+    info = model_download_info(filename)
     destination = os.path.join(runtime.MODEL_FOLDER, filename)
+    expected_hash = str(info.get("sha256") or "").lower()
+
+    if info.get("archive"):
+        archive_path = destination + ".tmp.zip"
+        staging = None
+
+        def cleanup():
+            nonlocal staging
+            safe_remove(archive_path)
+            if staging:
+                shutil.rmtree(staging, ignore_errors=True)
+                staging = None
+
+        try:
+            os.makedirs(runtime.MODEL_FOLDER, exist_ok=True)
+            _stream_download(jobs, job, info["url"], archive_path, 60)
+            check_cancelled(job)
+            if expected_hash and sha256_file(archive_path).lower() != expected_hash:
+                raise RuntimeError("ตรวจสอบ checksum ของโมเดลไม่ผ่าน")
+            staging = tempfile.mkdtemp(prefix=f".{filename}-", dir=runtime.MODEL_FOLDER)
+            _extract_zip_safely(archive_path, staging, job=job)
+            safe_remove(archive_path)
+            missing = [
+                rel for rel in (info.get("required_files") or ())
+                if not os.path.isfile(os.path.join(staging, rel))
+            ]
+            if missing:
+                raise RuntimeError(f"แพ็กเกจโมเดลขาดไฟล์ที่จำเป็น: {', '.join(missing)}")
+
+            def install():
+                nonlocal staging
+                _swap_directory_atomically(staging, destination)
+                staging = None
+
+            jobs.commit(job, install, status="completed", progress=100, error=None)
+        except Exception as error:
+            cleanup()
+            _settle_failure(jobs, job, error)
+        finally:
+            cleanup()
+        return
+
     temporary = destination + ".tmp"
     try:
-        _stream_download(jobs, job, MODELS_INFO[filename]["url"], temporary, 30)
+        os.makedirs(runtime.MODEL_FOLDER, exist_ok=True)
+        _stream_download(jobs, job, info["url"], temporary, 30)
+        check_cancelled(job)
+        if expected_hash and sha256_file(temporary).lower() != expected_hash:
+            raise RuntimeError("ตรวจสอบ checksum ของโมเดลไม่ผ่าน")
         jobs.commit(job, lambda: os.replace(temporary, destination), status="completed", progress=100)
     except Exception as error:
         safe_remove(temporary)
@@ -91,9 +275,7 @@ def download_gpu_worker(runtime, backend):
 
         def install():
             nonlocal staging
-            if os.path.exists(version_root):
-                shutil.rmtree(version_root)
-            os.replace(staging, version_root)
+            _swap_directory_atomically(staging, version_root)
             staging = None
         jobs.commit(job, install, status="completed", progress=100, error=None)
     except Exception as error:

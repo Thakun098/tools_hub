@@ -8,7 +8,11 @@ import uuid
 
 from .compute import (GPU_BACKENDS_INFO, detect_gpu_vendors, installed_runtime,
                      normalize_compute_mode, normalize_gpu_backend, recommended_backend)
-from .engines import installed_engine_runtime as find_installed_engine_runtime
+from .engines import (
+    DEFAULT_ENGINE,
+    engine_info,
+    installed_engine_runtime as find_installed_engine_runtime,
+)
 from .files import atomic_write_json, read_json_object, safe_remove
 from .glossary import (
     build_initial_prompt as build_prompt_from_entries,
@@ -132,7 +136,10 @@ class Runtime:
         return segment_cues(cues, self.segmentation_config, language=language)
 
     def read_preferences(self):
-        return read_json_object(self._preferences_path)
+        prefs = read_json_object(self._preferences_path)
+        if not prefs.get("engine"):
+            prefs["engine"] = DEFAULT_ENGINE
+        return prefs
 
     def save_preferences(self, payload):
         normalized = normalize_preferences(payload, MODELS_INFO, self.read_preferences())
@@ -196,6 +203,47 @@ class Runtime:
             result = probe_gpu_backend(self, backend)
             self._gpu_probe_cache[backend] = (key, result)
             return result
+
+    def engine_status(self):
+        engines = []
+        for engine_id in ("whisper", "paxa"):
+            info = engine_info(engine_id)
+            builtin = engine_id == "whisper"
+            if builtin:
+                installed = os.path.isfile(self.WHISPER_EXE)
+                source = "bundled" if installed else None
+                version = info.get("version", "")
+                download = {}
+            else:
+                installed_runtime = self.installed_engine_runtime(engine_id)
+                installed = bool(installed_runtime)
+                source = installed_runtime.get("source") if installed_runtime else None
+                version = installed_runtime.get("version") if installed_runtime else info.get("version", "")
+                download = self.jobs.snapshot("engine_download", engine_id) or {}
+            engines.append({
+                "id": engine_id,
+                "name": info["name"],
+                "description": info["description"],
+                "hint": info["hint"],
+                "supports_gpu": bool(info.get("supports_gpu")),
+                "supports_language_selection": bool(info.get("supports_language_selection")),
+                "builtin": builtin,
+                "installed": installed,
+                "version": version,
+                "source": source,
+                "license": info.get("license"),
+                "attribution": info.get("attribution"),
+                "source_url": info.get("source_url"),
+                "download_available": False if builtin else bool(info.get("url")),
+                "download_size": "" if builtin else info.get("size", ""),
+                "download_status": (
+                    "installed" if installed
+                    else ("not_downloaded" if builtin else download.get("status", "not_downloaded"))
+                ),
+                "download_progress": 100 if installed else (0 if builtin else download.get("progress", 0)),
+                "download_error": None if (builtin or installed) else download.get("error"),
+            })
+        return {"default_engine": DEFAULT_ENGINE, "engines": engines}
 
     def compute_backend_status(self):
         vendors = detect_gpu_vendors()

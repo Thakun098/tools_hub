@@ -89,6 +89,18 @@ MODELS_INFO = {
 }
 
 
+def model_download_info(filename, models_info=MODELS_INFO):
+    info = dict(models_info[filename])
+    if info.get("engine") == "paxa":
+        url = os.environ.get("FREESRT_PAXA_MODEL_URL")
+        sha256 = os.environ.get("FREESRT_PAXA_MODEL_SHA256")
+        if url is not None:
+            info["url"] = url.strip() or info.get("url", "")
+        if sha256 is not None:
+            info["sha256"] = sha256.strip().lower()
+    return info
+
+
 def is_model_ready(model_folder, filename, models_info=MODELS_INFO):
     info = models_info.get(filename)
     if not info:
