@@ -1,165 +1,528 @@
 <!DOCTYPE html>
-<html lang="th" data-theme="light" data-base-url="{{ base_url|default('', true) }}">
+<html lang="th" data-theme="dark" data-lang="th" data-base-url="{{ base_url|default('', true) }}">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Free SRT</title>
   <link rel="icon" type="image/png" href="static/free-srt-great.png">
+  {% if base_url %}
+  <link rel="stylesheet" href="/static/hub/tokens.css">
+  <script src="/static/hub/bridge.js"></script>
+  {% endif %}
   <link rel="stylesheet" href="static/styles.css">
 </head>
 <body data-view="setup">
-<header class="app-bar">
-  <div class="brand-block">
-    <img class="brand-logo" src="static/free-srt-great.png" alt=""><div class="brand" aria-label="Free SRT">Free <span>SRT</span></div>
-    <div class="brand-divider"></div>
-    <div class="page-title">ตรวจและแก้คำบรรยาย</div>
-  </div>
-  <div class="app-actions">
-    <a class="hub-back-link top-action" href="/"><span aria-hidden="true">←</span> Tools Hub</a>
-    <div class="save-state header-save-state editor-only"><span id="save-indicator" class="dot saved"></span><span id="save-label">บันทึกแล้ว</span></div>
-    <button id="theme-toggle" class="theme-toggle" type="button" aria-label="เปลี่ยนธีม" title="เปลี่ยนธีม"><span class="theme-icon" aria-hidden="true">☾</span><span class="theme-label">โหมดมืด</span></button>
-    <button id="header-open-file" class="top-action editor-only" type="button"><span aria-hidden="true">▱</span> เปิดไฟล์ใหม่</button>
-    <button id="header-save" class="top-action editor-only" type="button" disabled><span aria-hidden="true">▣</span> บันทึก</button>
-    <div class="export-group editor-only" role="group" aria-label="ส่งออกคำบรรยาย"><span class="export-label">ส่งออก</span><button id="header-download-srt" class="top-action" type="button" disabled>SRT</button><button id="header-download-txt" class="top-action" type="button" disabled>TXT</button></div>
-    <button id="header-render" class="top-action primary-action editor-only" type="button" disabled><span aria-hidden="true">▤</span> สร้างวิดีโอพร้อมซับ</button>
-  </div>
-</header>
-
-<main class="container">
-  <section class="welcome" id="welcome-section">
-    <img class="welcome-logo" src="static/free-srt-great.png" alt="Free SRT x Great">
-    <h1>สร้างคำบรรยายจากเสียงและวิดีโอ</h1>
-    <p>ถอดเสียง ตรวจคำ และสร้างไฟล์ SRT ภายในเครื่องของคุณ</p>
-  </section>
-
-  <section id="recovery-card" class="recovery-card" hidden>
-    <div><strong>พบคำบรรยายที่สำรองอัตโนมัติ</strong><p id="recovery-summary" class="hint"></p></div>
-    <div class="recovery-actions"><button id="discard-backup" class="secondary">ไม่ใช้ข้อมูลสำรอง</button><button id="restore-backup">กู้คืนคำบรรยาย</button></div>
-  </section>
-
-  <details class="card models-card" id="models-section">
-    <summary class="card-title"><span>1. โมเดล Whisper <span id="models-summary" class="models-summary"></span></span><span class="badge">ทำงานในเครื่อง</span></summary>
-    <p class="hint">โมเดลใหญ่ขึ้นมักแม่นยำกว่า แต่ใช้เวลาและ RAM มากขึ้น สมุดคำศัพท์จะช่วยให้ระบบรู้จักชื่อเฉพาะในงานถัดไป</p>
-    <div id="model-list" class="model-list"><div class="hint">กำลังอ่านข้อมูลโมเดล...</div></div>
-  </details>
-
-  <section class="card" id="transcribe-section">
-    <div class="card-title"><span>2. เลือกไฟล์และถอดเสียง</span><span id="job-status" class="badge">พร้อมใช้งาน</span></div>
-    <div id="upload-zone" class="upload-zone">
-      <div class="upload-icon" aria-hidden="true">↑</div>
-      <button id="choose-local-file" class="upload-primary" type="button">เลือกไฟล์เสียงหรือวิดีโอ</button>
-      <div class="hint">หรือลากไฟล์มาวางตรงนี้ · ไฟล์ที่เลือกจะถูกอ่านจากที่เดิม ไม่คัดลอก (เหมาะกับไฟล์หลาย GB)</div>
-      <button id="browser-upload" class="link-button" type="button">อัปโหลดผ่าน browser แทน (คัดลอกไฟล์เข้าโปรแกรม)</button>
-      <input id="file-input" type="file" accept="audio/*,video/*">
+<div class="srt-shell">
+  <!-- ======================== TOP BAR ======================== -->
+  <header class="srt-header">
+    <div class="srt-brand">
+      <img class="brand-logo" src="static/free-srt-great.png" alt="Free SRT" width="28" height="28">
+      <div class="srt-brand-name" aria-label="Free SRT">Free<span>SRT</span></div>
+      <span class="tag ok" id="srt-compute-pill">CPU</span>
+      <span class="tag save-pill editor-only" id="srt-save-pill" hidden>
+        <span id="save-indicator" class="dot saved"></span>
+        <span id="save-label" data-i18n="save_saved">บันทึกแล้ว</span>
+      </span>
     </div>
-    <div id="local-preflight" class="preflight" hidden></div>
-    <div id="file-info"></div>
-    <div class="settings">
-      <div><label for="model-select">โมเดล</label><select id="model-select"></select></div>
-      <div><label for="language">ภาษาในไฟล์</label><select id="language"><option value="auto">ตรวจจับอัตโนมัติ</option><option value="th">ภาษาไทย</option><option value="en">English</option><option value="ja">日本語</option><option value="zh">中文</option><option value="ko">한국어</option></select></div>
-    </div>
-    <details class="advanced-settings">
-      <summary>ตั้งค่าขั้นสูง <span id="compute-summary" class="hint"></span></summary>
-      <div class="settings advanced-grid">
-        <div><label for="compute-mode">วิธีประมวลผล</label><select id="compute-mode"><option value="cpu">CPU เท่านั้น</option><option value="gpu">เร่งด้วย GPU</option></select></div>
-        <div id="gpu-backend-wrap" hidden><label for="gpu-backend">GPU Backend</label><select id="gpu-backend"><option value="auto">อัตโนมัติ</option><option value="cuda">NVIDIA CUDA</option><option value="vulkan">Vulkan</option></select></div>
-        <div><label for="threads">CPU Threads</label><input id="threads" type="number" min="1" max="64" placeholder="อัตโนมัติ"></div>
+
+    <div class="srt-header-actions">
+      <a id="hub-back-link" class="btn btn-ghost btn-sm hub-back-link" href="/" {% if not base_url %}hidden{% endif %}>
+        <span aria-hidden="true">←</span> Tools Hub
+      </a>
+
+      <!-- Standalone theme & language controls (hidden when embedded inside Tools Hub) -->
+      <div class="standalone-controls" id="standalone-controls">
+        <div class="segmented" role="group" aria-label="Language">
+          <button type="button" data-set-lang="th" class="active">ไทย</button>
+          <button type="button" data-set-lang="en">EN</button>
+        </div>
+        <button id="theme-toggle" class="btn btn-ghost btn-sm" type="button" aria-label="Toggle theme" aria-pressed="true">
+          <span class="theme-icon" aria-hidden="true">☀</span>
+          <span class="theme-label">Light</span>
+        </button>
       </div>
-    </details>
-    <div id="gpu-runtime-panel" class="preflight" aria-live="polite" hidden><div class="gpu-runtime-head"><strong id="gpu-runtime-title">GPU acceleration</strong><span id="gpu-runtime-state" class="runtime-state"></span></div><progress id="gpu-runtime-progress" max="100" hidden></progress><span id="gpu-runtime-message" class="hint"></span><button id="gpu-runtime-download" class="secondary" type="button" hidden>ดาวน์โหลดส่วนเสริม GPU</button><button id="gpu-runtime-cancel" class="danger" type="button" hidden>ยกเลิกการดาวน์โหลด</button></div>
-    <div class="center-actions"><button id="start-btn" disabled>เริ่มถอดเสียง</button><button id="open-glossary-top" class="secondary">เปิดสมุดคำศัพท์</button></div>
-    <div id="progress-container" class="terminal" hidden>
-      <div class="progress-header"><strong id="progress-status">กำลังอัปโหลด...</strong><span id="progress-percent">0%</span></div>
-      <div class="progress"><div id="job-progress" style="width:0"></div></div>
-      <div id="progress-eta" class="eta-text" aria-live="polite">กำลังประเมินเวลา...</div>
-      <div class="job-actions"><button id="cancel-job" class="danger">ยกเลิกงาน</button></div>
-      <div id="logs" class="logs"></div>
-    </div>
-  </section>
 
-  <section id="editor-section" class="editor-shell" hidden>
-    <div class="editor-meta">
-      <div><strong id="editor-file-name">Subtitle Editor</strong><span id="editor-backup-state" class="backup-state">สำรองอัตโนมัติพร้อมทำงาน</span><span class="hint">แก้ไขด้านขวา แล้วดูผลบนวิดีโอได้ทันที</span></div>
-      <div class="editor-meta-actions"><button id="reset-srt" class="subtle-action">คืนค่าต้นฉบับ</button><button id="open-glossary" class="subtle-action">สมุดคำศัพท์</button></div>
-    </div>
+      <!-- Setup mode quick button to return to active editor session -->
+      <button class="btn btn-ghost btn-sm" id="btn-back-to-editor" type="button" hidden>
+        ← <span data-i18n="btn_back_editor">กลับไปยังตัวแก้ไข</span>
+      </button>
 
-    <div class="editor-workspace">
-      <div class="preview-column">
-        <div class="media-panel">
-          <div class="media-stage">
-            <div id="media-host"></div>
-            <button id="subtitle-overlay" class="subtitle-overlay" type="button" hidden aria-label="แก้คำบรรยายที่กำลังแสดง"></button>
+      <!-- Editor mode actions -->
+      <button id="header-open-file" class="btn btn-ghost btn-sm editor-only" type="button" hidden data-i18n="btn_new_file">
+        ＋ เปิดไฟล์ใหม่
+      </button>
+      <button id="header-save" class="btn btn-ghost btn-sm editor-only" type="button" hidden disabled data-i18n="btn_save">
+        บันทึก
+      </button>
+      <div class="export-group editor-only" role="group" aria-label="Export subtitles" hidden>
+        <button id="header-download-srt" class="btn btn-ghost btn-sm" type="button" disabled>↓ .SRT</button>
+        <button id="header-download-txt" class="btn btn-ghost btn-sm" type="button" disabled>↓ .TXT</button>
+      </div>
+      <button id="header-render" class="btn btn-accent btn-sm editor-only" type="button" hidden disabled data-i18n="btn_burn">
+        สร้างวิดีโอพร้อมซับ
+      </button>
+    </div>
+  </header>
+
+  <!-- ======================== VIEW A: SETUP ======================== -->
+  <main class="srt-setup-scroll" id="srt-setup-view">
+    <div class="srt-setup-wrap">
+      <!-- Auto-backup recovery banner -->
+      <section id="recovery-card" class="recovery-card" hidden>
+        <div class="recovery-copy">
+          <strong data-i18n="recovery_title">พบคำบรรยายที่สำรองอัตโนมัติ</strong>
+          <p id="recovery-summary" class="hint"></p>
+        </div>
+        <div class="recovery-actions">
+          <button id="discard-backup" class="btn btn-ghost btn-sm" type="button" data-i18n="recovery_discard">ไม่ใช้ข้อมูลสำรอง</button>
+          <button id="restore-backup" class="btn btn-accent btn-sm" type="button" data-i18n="recovery_restore">กู้คืนคำบรรยาย</button>
+        </div>
+      </section>
+
+      <!-- Opt-in GPU Acceleration Banner (Supports both Vulkan ~24 MB & CUDA ~266 MB) -->
+      <section class="gpu-banner" id="gpu-banner" hidden aria-live="polite">
+        <div class="gpu-banner-copy">
+          <div class="gpu-badge">GPU</div>
+          <div class="gpu-banner-text">
+            <strong id="gpu-banner-title" data-i18n="gpu_title">ตรวจพบการ์ดจอที่รองรับ GPU — เร่งความเร็วถอดเสียงได้ 5–10 เท่า</strong>
+            <span id="gpu-banner-sub" data-i18n="gpu_sub">รองรับทั้ง Vulkan (~24 MB • AMD / Intel / NVIDIA) และ CUDA (~266 MB • NVIDIA) — กดเลือกเมื่อคุณพร้อม</span>
+            <div class="gpu-banner-progress-wrap" id="gpu-banner-progress-wrap" hidden>
+              <div class="progress-track"><div class="progress-fill" id="gpu-banner-progress-fill" style="width:0%"></div></div>
+              <span class="gpu-banner-pct" id="gpu-banner-pct">0%</span>
+            </div>
           </div>
-          <div class="media-help"><span><kbd>Space</kbd> เล่น/หยุด</span><span><kbd>Ctrl+S</kbd> บันทึก</span><span><kbd>Ctrl+Z</kbd> ย้อนกลับ</span></div>
+        </div>
+        <div class="gpu-banner-actions" id="gpu-banner-actions">
+          <button class="btn btn-primary btn-sm" id="btn-download-vulkan" type="button" data-i18n="btn_dl_vulkan">ดาวน์โหลด Vulkan (~24 MB)</button>
+          <button class="btn btn-ghost btn-sm" id="btn-download-cuda" type="button" data-i18n="btn_dl_cuda">ดาวน์โหลด CUDA (~266 MB)</button>
+          <button class="btn btn-danger-soft btn-sm" id="btn-cancel-gpu" type="button" hidden data-i18n="btn_cancel">ยกเลิก</button>
+          <button class="btn btn-ghost btn-sm" id="btn-keep-cpu" type="button" data-i18n="btn_keep_cpu">ใช้ CPU ต่อไป</button>
+        </div>
+      </section>
+
+      <!-- Focused Hero Dropzone + Smart Defaults Card -->
+      <section class="dropzone-card" id="transcribe-section">
+        <div class="dropzone" id="upload-zone" tabindex="0" role="region" aria-label="Media dropzone">
+          <div class="dropzone-icon" aria-hidden="true">↑</div>
+          <h1 data-i18n="drop_title">เลือกวิดีโอหรือไฟล์เสียงเพื่อสร้างซับไตเติล</h1>
+          <p data-i18n="drop_sub">รองรับ MP4, MKV, MOV, MP3, WAV, M4A • ประมวลผลออฟไลน์ 100% บนเครื่องของคุณ</p>
+          <div class="dropzone-actions">
+            <button id="choose-local-file" class="btn btn-accent btn-lg" type="button" data-i18n="btn_pick_media">
+              เลือกไฟล์จากเครื่อง
+            </button>
+            <button id="btn-import-srt" class="btn btn-ghost btn-lg" type="button" data-i18n="btn_import_srt">
+              เปิดไฟล์ .SRT ที่มีอยู่แล้ว
+            </button>
+          </div>
+          <button id="browser-upload" class="link-button" type="button" data-i18n="btn_browser_upload">
+            หรืออัปโหลดผ่านเบราว์เซอร์ (ลากไฟล์มาวางก็ได้)
+          </button>
+          <input id="file-input" type="file" accept="audio/*,video/*" hidden>
+          <input id="srt-import-input" type="file" accept=".srt,text/plain" hidden>
+        </div>
+
+        <!-- Selected file summary pill -->
+        <div class="selected-file-pill" id="selected-file-pill" hidden>
+          <div class="selected-file-copy">
+            <strong id="selected-file-name"></strong>
+            <span id="selected-file-meta"></span>
+          </div>
+          <button id="remove-file" class="btn btn-ghost btn-sm" type="button" data-i18n="btn_change">เปลี่ยนไฟล์</button>
+        </div>
+        <div id="local-preflight" class="preflight" hidden></div>
+
+        <!-- Segmented Engine Toggle -->
+        <div class="engine-picker" id="engine-toggle">
+          <span class="engine-picker-label" data-i18n="lbl_engine">เอนจินถอดเสียง</span>
+          <div class="engine-segmented" role="radiogroup" aria-label="Transcription Engine">
+            <button
+              type="button"
+              class="engine-option active"
+              role="radio"
+              aria-checked="true"
+              data-engine="whisper"
+            >
+              <span class="engine-option-name">Whisper</span>
+              <span class="engine-option-hint" data-i18n="engine_whisper_hint">หลายภาษา • CPU / GPU</span>
+            </button>
+            <button
+              type="button"
+              class="engine-option"
+              role="radio"
+              aria-checked="false"
+              data-engine="paxa"
+            >
+              <span class="engine-option-name">Paxa ASR</span>
+              <span class="engine-option-hint" data-i18n="engine_paxa_hint">ไทย-อังกฤษ • เร็วบน CPU</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Inline Paxa ASR Runtime Install / Progress Banner -->
+        <div class="engine-runtime-banner" id="paxa-runtime-banner" hidden aria-live="polite">
+          <div class="engine-runtime-copy">
+            <div class="engine-runtime-badge">PAXA</div>
+            <div class="engine-runtime-text">
+              <strong id="paxa-runtime-title" data-i18n="paxa_runtime_title">ต้องติดตั้ง Paxa ASR runtime ก่อนใช้งาน</strong>
+              <span id="paxa-runtime-sub" data-i18n="paxa_runtime_sub">ติดตั้งส่วนเสริม CPU บนเครื่องสำหรับถอดเสียงภาษาไทย-อังกฤษ</span>
+              <div class="gpu-banner-progress-wrap" id="paxa-runtime-progress-wrap" hidden>
+                <div class="progress-track"><div class="progress-fill" id="paxa-runtime-progress-fill" style="width:0%"></div></div>
+                <span class="gpu-banner-pct" id="paxa-runtime-pct">0%</span>
+              </div>
+              <small id="paxa-runtime-error" class="engine-runtime-error" hidden></small>
+            </div>
+          </div>
+          <div class="engine-runtime-actions">
+            <button class="btn btn-primary btn-sm" id="btn-download-paxa-runtime" type="button" data-i18n="btn_dl_paxa_runtime">ดาวน์โหลด Paxa Runtime</button>
+            <button class="btn btn-danger-soft btn-sm" id="btn-cancel-paxa-runtime" type="button" hidden data-i18n="btn_cancel">ยกเลิก</button>
+          </div>
+        </div>
+
+        <!-- Smart Defaults (Only Model & Language visible by default) -->
+        <div class="essentials-row">
+          <div class="field">
+            <label for="model-select" data-i18n="lbl_model">โมเดลถอดเสียง</label>
+            <select id="model-select"></select>
+          </div>
+          <div class="field">
+            <label for="language" data-i18n="lbl_lang">ภาษาในเสียง</label>
+            <select id="language">
+              <option value="auto" data-i18n="lang_auto">ตรวจจับอัตโนมัติ (Auto)</option>
+              <option value="th" data-i18n="lang_th">ภาษาไทย (Thai)</option>
+              <option value="en">English</option>
+              <option value="ja">日本語</option>
+              <option value="zh">中文</option>
+              <option value="ko">한국어</option>
+            </select>
+            <div id="paxa-language-display" class="field-static" hidden data-i18n="lang_paxa_auto">อัตโนมัติ ไทย-อังกฤษ (Paxa ASR)</div>
+          </div>
+          <button class="btn btn-ghost" id="btn-toggle-adv" type="button" aria-expanded="false" aria-controls="adv-drawer">
+            <span data-i18n="btn_adv">ตั้งค่าเพิ่มเติม</span> <span id="adv-caret" aria-hidden="true">▾</span>
+          </button>
+        </div>
+
+        <!-- Collapsible Progressive-Disclosure Advanced Drawer -->
+        <div class="advanced-drawer" id="adv-drawer" hidden>
+          <div class="advanced-tabs" role="tablist">
+            <button class="advanced-tab active" type="button" role="tab" aria-selected="true" data-adv-tab="models">
+              <span data-i18n="tab_models">โมเดล & พื้นที่เก็บ</span>
+              <span class="tab-badge" id="storage-total-badge"></span>
+            </button>
+            <button class="advanced-tab" type="button" role="tab" aria-selected="false" data-adv-tab="glossary">
+              <span data-i18n="tab_glossary">สมุดคำศัพท์ (Glossary)</span>
+              <span class="tab-badge" id="glossary-count-badge"></span>
+            </button>
+            <button class="advanced-tab" type="button" role="tab" aria-selected="false" data-adv-tab="compute">
+              <span data-i18n="tab_compute">ฮาร์ดแวร์ (Compute)</span>
+            </button>
+          </div>
+
+          <!-- Tab 1: Models & Storage Manager -->
+          <div class="advanced-body" id="adv-tab-models" role="tabpanel">
+            <p class="hint" data-i18n="models_hint">โมเดลใหญ่ขึ้นมักแม่นยำกว่า แต่ใช้เวลาและพื้นที่จัดเก็บมากขึ้น</p>
+            <div id="model-list" class="storage-list">
+              <div class="hint" data-i18n="loading_models">กำลังอ่านข้อมูลโมเดล...</div>
+            </div>
+            <div class="storage-row outputs-row" id="storage-outputs-row">
+              <div>
+                <strong data-i18n="lbl_old_outputs">ไฟล์ผลลัพธ์เก่าที่ไม่ได้ใช้งาน (outputs)</strong>
+                <small id="storage-outputs-meta" data-i18n="loading_storage">กำลังตรวจสอบพื้นที่...</small>
+              </div>
+              <button class="btn btn-ghost btn-sm" id="btn-prune-outputs" type="button" disabled data-i18n="btn_prune">
+                ล้างแคชเก่า
+              </button>
+            </div>
+          </div>
+
+          <!-- Tab 2: Glossary -->
+          <div class="advanced-body" id="adv-tab-glossary" role="tabpanel" hidden>
+            <div class="storage-row">
+              <div>
+                <strong data-i18n="glossary_card_title">สมุดคำศัพท์เฉพาะ (Glossary)</strong>
+                <small id="glossary-drawer-summary" data-i18n="glossary_card_sub">บันทึกชื่อเฉพาะหรือคำที่ระบบมักฟังผิด เพื่อใช้เป็นคำใบ้ Whisper และแก้คำในตัวแก้ไข</small>
+              </div>
+              <button id="open-glossary-top" class="btn btn-ghost btn-sm" type="button" data-i18n="btn_open_glossary">
+                เปิดสมุดคำศัพท์
+              </button>
+            </div>
+          </div>
+
+          <!-- Tab 3: Compute (CPU / Vulkan / CUDA) -->
+          <div class="advanced-body" id="adv-tab-compute" role="tabpanel" hidden>
+            <div class="compute-controls-grid">
+              <div class="field" id="compute-mode-field">
+                <label for="compute-mode" data-i18n="lbl_compute_mode">วิธีประมวลผล</label>
+                <select id="compute-mode">
+                  <option value="cpu" data-i18n="opt_cpu">CPU เท่านั้น</option>
+                  <option value="gpu" data-i18n="opt_gpu">เร่งด้วย GPU</option>
+                </select>
+              </div>
+              <div class="field" id="gpu-backend-wrap">
+                <label for="gpu-backend" data-i18n="lbl_gpu_backend">GPU Backend</label>
+                <select id="gpu-backend">
+                  <option value="auto" data-i18n="opt_auto">อัตโนมัติ (แนะนำ)</option>
+                  <option value="vulkan">Vulkan (AMD / Intel / NVIDIA)</option>
+                  <option value="cuda">NVIDIA CUDA</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="threads" data-i18n="lbl_threads">CPU Threads</label>
+                <input id="threads" type="number" min="1" max="64" placeholder="Auto">
+              </div>
+            </div>
+            <div id="paxa-compute-note" class="preflight" hidden data-i18n="paxa_compute_note">Paxa ASR ทำงานบน CPU อัตโนมัติ (ไม่ใช้ GPU) — สามารถปรับจำนวน CPU Threads ด้านบนได้</div>
+            <div id="adv-compute-cards" class="storage-list"></div>
+          </div>
+        </div>
+
+        <!-- Primary Start CTA -->
+        <div class="start-row">
+          <span class="hint" id="setup-status-hint" data-i18n="hint_offline">
+            ประมวลผลบนเครื่อง 100% — ไฟล์ต้นฉบับจะไม่ถูกแก้ไขหรือลบ
+          </span>
+          <button id="start-btn" class="btn btn-accent btn-lg" type="button" disabled data-i18n="btn_start">
+            ▶ เริ่มถอดเสียง
+          </button>
+        </div>
+      </section>
+
+      <!-- Live Multi-Stage Progress Card -->
+      <section id="progress-container" class="job-card" hidden aria-live="polite">
+        <div class="job-card-head">
+          <div>
+            <strong id="progress-status">กำลังเตรียมงาน...</strong>
+            <div class="hint" id="progress-eta">กำลังประเมินเวลา...</div>
+          </div>
+          <div class="job-card-right">
+            <strong class="job-pct" id="progress-percent">0%</strong>
+            <button id="cancel-job" class="btn btn-danger-soft btn-sm" type="button" data-i18n="btn_cancel">ยกเลิก</button>
+          </div>
+        </div>
+        <div class="progress-track"><div class="progress-fill" id="job-progress" style="width:0%"></div></div>
+        <div class="job-stages">
+          <span class="stage-chip" id="st-preflight" data-i18n="stage_preflight">1. ตรวจสอบไฟล์</span>
+          <span class="stage-chip" id="st-audio" data-i18n="stage_audio">2. แยกเสียง 16kHz</span>
+          <span class="stage-chip" id="st-whisper" data-i18n="stage_whisper">3. ถอดเสียง Whisper</span>
+          <span class="stage-chip" id="st-segment" data-i18n="stage_segment">4. จัดรูปแบบซับ</span>
+        </div>
+        <details class="logs-details">
+          <summary data-i18n="lbl_logs">ดูบันทึกการทำงาน (Logs)</summary>
+          <div id="logs" class="logs"></div>
+        </details>
+      </section>
+    </div>
+  </main>
+
+  <!-- ======================== VIEW B: STUDIO EDITOR ======================== -->
+  <section id="editor-section" class="editor-layout" hidden>
+    <!-- Left Pane: Media Preview + Overlay + Style + Render -->
+    <div class="preview-pane">
+      <div class="editor-file-bar">
+        <div class="editor-file-copy">
+          <strong id="editor-file-name">Subtitle Editor</strong>
+          <span id="editor-backup-state" class="backup-state" data-i18n="backup_ready">สำรองอัตโนมัติพร้อมทำงาน</span>
+        </div>
+        <div class="editor-file-actions">
+          <button id="reset-srt" class="btn btn-ghost btn-sm" type="button" data-i18n="btn_reset">คืนค่าต้นฉบับ</button>
+          <button id="open-glossary" class="btn btn-ghost btn-sm" type="button" data-i18n="btn_glossary">สมุดคำศัพท์</button>
         </div>
       </div>
 
-      <div class="cue-column">
-        <div class="editor-toolbar">
-          <div class="tool-group history-tools"><button id="undo" class="icon-btn" title="ย้อนกลับ" disabled>↶</button><button id="redo" class="icon-btn" title="ทำซ้ำ" disabled>↷</button></div>
-          <button id="toggle-find" class="icon-btn" title="ค้นหา/แทนที่">⌕</button>
-          <button id="play-current" class="toolbar-play" type="button">▶ <span>เล่นช่วงนี้</span></button>
-          <div class="style-control font-control"><label for="subtitle-font">ฟอนต์</label><select id="subtitle-font"><option>กำลังอ่านข้อมูลฟอนต์...</option></select></div>
-          <div class="style-control size-control"><label for="subtitle-font-size">ขนาด</label><input id="subtitle-font-size" type="number" min="0.5" step="0.5" value="36"></div>
-          <button id="toggle-subtitle-style" class="icon-btn style-toggle" type="button" title="ปรับเส้นขอบ พื้นหลัง เงา และตำแหน่ง" aria-expanded="false" aria-controls="subtitle-style-panel">Aa</button>
-          <button id="add-cue" class="icon-btn add-cue-top" title="เพิ่มบรรทัด">＋</button>
+      <div class="media-stage" id="media-stage">
+        <div id="media-host" class="media-host"></div>
+        <button id="subtitle-overlay" class="subtitle-overlay" type="button" hidden aria-label="Edit active subtitle"></button>
+      </div>
+
+      <div class="media-shortcuts">
+        <span><kbd>Space</kbd> <span data-i18n="key_play">เล่น/หยุด</span></span>
+        <span><kbd>Ctrl+S</kbd> <span data-i18n="key_save">บันทึก</span></span>
+        <span><kbd>Ctrl+Z</kbd> <span data-i18n="key_undo">ย้อนกลับ</span></span>
+      </div>
+
+      <!-- Subtitle Style Card -->
+      <div class="style-card">
+        <div class="style-card-head">
+          <strong data-i18n="style_title">รูปแบบคำบรรยาย (Live Preview)</strong>
+          <button id="toggle-subtitle-style" class="btn btn-ghost btn-sm" type="button" aria-expanded="false" aria-controls="subtitle-style-advanced" data-i18n="style_more">
+            ปรับละเอียด ▾
+          </button>
         </div>
 
-        <div id="subtitle-style-panel" class="subtitle-style-panel" hidden>
-          <div class="subtitle-style-heading"><strong>รูปแบบคำบรรยาย</strong><span class="hint">พรีวิวจำลองสเกลเดียวกับ FFmpeg ตามขนาดเฟรมวิดีโอ</span></div>
-          <label class="range-control" for="subtitle-outline"><span>เส้นขอบ (Stroke)</span><output id="subtitle-outline-value" for="subtitle-outline">2.00</output><input id="subtitle-outline" type="range" min="0" max="6" step="0.25" value="2"></label>
-          <label class="range-control" for="subtitle-shadow"><span>เงา (Shadow)</span><output id="subtitle-shadow-value" for="subtitle-shadow">0.00</output><input id="subtitle-shadow" type="range" min="0" max="6" step="0.25" value="0"></label>
-          <label class="switch-control" for="subtitle-background"><span><strong>พื้นหลัง</strong><small>แถบดำโปร่งด้านหลังข้อความ</small></span><input id="subtitle-background" type="checkbox" checked><span class="switch-track" aria-hidden="true"></span></label>
-          <div class="position-control"><label for="subtitle-position">ตำแหน่งแนวตั้ง</label><select id="subtitle-position"><option value="top">ด้านบน</option><option value="middle">กึ่งกลาง</option><option value="bottom" selected>ด้านล่าง</option></select></div>
-          <label class="range-control margin-control" for="subtitle-margin"><span>ระยะจากขอบ</span><output id="subtitle-margin-value" for="subtitle-margin">48.0</output><input id="subtitle-margin" type="range" min="0" max="240" step="0.5" value="48"></label>
+        <div class="style-grid">
+          <div class="field">
+            <label for="subtitle-font" data-i18n="style_font">ฟอนต์</label>
+            <select id="subtitle-font"><option>Loading...</option></select>
+          </div>
+          <div class="field">
+            <label for="subtitle-font-size" data-i18n="style_size">ขนาด (pt)</label>
+            <input id="subtitle-font-size" type="number" min="8" max="120" step="0.5" value="36">
+          </div>
+          <div class="field">
+            <label for="subtitle-position" data-i18n="style_pos">ตำแหน่งแนวตั้ง</label>
+            <select id="subtitle-position">
+              <option value="bottom" selected data-i18n="pos_bottom">ด้านล่าง (Bottom)</option>
+              <option value="middle" data-i18n="pos_middle">กึ่งกลาง (Middle)</option>
+              <option value="top" data-i18n="pos_top">ด้านบน (Top)</option>
+            </select>
+          </div>
+          <label class="checkbox-field" for="subtitle-background">
+            <input id="subtitle-background" type="checkbox" checked>
+            <span data-i18n="style_box">พื้นหลังกล่องดำ</span>
+          </label>
         </div>
 
-        <div id="find-panel" class="find-panel" hidden>
-          <div><label for="find-text">ค้นหา</label><input id="find-text" type="text" placeholder="คำที่ต้องการค้นหา"></div>
-          <div><label for="replace-text">แทนที่ด้วย</label><input id="replace-text" type="text" placeholder="คำที่ถูกต้อง"></div>
-          <label class="check"><input id="match-case" type="checkbox"> ตัวพิมพ์ตรงกัน</label>
-          <button id="replace-all">แทนที่ทั้งหมด</button><span id="replace-result" class="hint"></span>
-        </div>
-
-        <div class="cue-header"><span>#</span><span>เวลา</span><span>ข้อความคำบรรยาย</span><span>ระยะเวลา</span></div>
-        <div id="cue-list" class="cue-list"></div>
-        <div class="editor-footer"><button id="add-cue-bottom" class="secondary">＋ เพิ่มบรรทัดท้ายรายการ</button></div>
-
-        <div class="quality-bar">
-          <div><strong>⚠ ตรวจสอบคุณภาพ</strong><span id="quality-summary" class="hint"> กำลังตรวจ...</span></div>
-          <div class="quality-actions"><button id="next-quality-issue" class="secondary" disabled>ปัญหาถัดไป ↓</button><div id="quality-filters" class="quality-filters"></div></div>
+        <div id="subtitle-style-advanced" class="style-advanced" hidden>
+          <label class="range-control" for="subtitle-outline">
+            <span><span data-i18n="style_stroke">เส้นขอบ (Stroke)</span> <output id="subtitle-outline-value" for="subtitle-outline">2.00</output></span>
+            <input id="subtitle-outline" type="range" min="0" max="6" step="0.25" value="2">
+          </label>
+          <label class="range-control" for="subtitle-shadow">
+            <span><span data-i18n="style_shadow">เงา (Shadow)</span> <output id="subtitle-shadow-value" for="subtitle-shadow">0.00</output></span>
+            <input id="subtitle-shadow" type="range" min="0" max="6" step="0.25" value="0">
+          </label>
+          <label class="range-control margin-control" for="subtitle-margin">
+            <span><span data-i18n="style_margin">ระยะจากขอบ</span> <output id="subtitle-margin-value" for="subtitle-margin">48.0</output></span>
+            <input id="subtitle-margin" type="range" min="0" max="240" step="0.5" value="48">
+          </label>
         </div>
       </div>
+
+      <!-- Burn-in Video Render Panel -->
+      <section id="render-panel" class="render-card" hidden>
+        <div id="render-progress" class="render-progress" hidden>
+          <div class="job-card-head">
+            <div>
+              <strong id="render-status">กำลังเตรียมวิดีโอ...</strong>
+              <div class="hint" id="render-eta">กำลังประเมินเวลา...</div>
+            </div>
+            <div class="job-card-right">
+              <strong class="job-pct" id="render-percent">0%</strong>
+              <button id="cancel-render" class="btn btn-danger-soft btn-sm" type="button" data-i18n="btn_cancel">ยกเลิก</button>
+            </div>
+          </div>
+          <div class="progress-track"><div class="progress-fill" id="render-progress-bar" style="width:0%"></div></div>
+          <details class="logs-details">
+            <summary data-i18n="lbl_logs">ดูบันทึกการทำงาน (Logs)</summary>
+            <div id="render-logs" class="logs"></div>
+          </details>
+        </div>
+
+        <div id="render-result" class="render-result" hidden>
+          <div class="render-result-head">
+            <div>
+              <strong data-i18n="render_done_title">วิดีโอพร้อมซับสร้างเสร็จแล้ว</strong>
+              <p class="hint" data-i18n="render_done_sub">ไฟล์ MP4 ที่ฝังคำบรรยายล่าสุดเรียบร้อยแล้ว</p>
+            </div>
+            <button id="download-video" class="btn btn-accent btn-sm" type="button" data-i18n="btn_download_video">
+              ↓ ดาวน์โหลด MP4
+            </button>
+          </div>
+          <video id="render-output-player" controls preload="metadata"></video>
+        </div>
+      </section>
     </div>
 
-    <section id="render-panel" class="render-panel">
-      <div class="render-heading"><div><h3>ผลการเรนเดอร์</h3><p class="hint">กด “สร้างวิดีโอพร้อมซับ” ด้านบนเพื่อสร้างไฟล์ MP4 ที่ฝังคำบรรยายล่าสุดลงในวิดีโอ</p></div></div>
-      <div id="render-progress" class="terminal" hidden>
-        <div class="progress-header"><strong id="render-status">กำลังเตรียมวิดีโอ...</strong><span id="render-percent">0%</span></div>
-        <div class="progress"><div id="render-progress-bar" style="width:0"></div></div>
-        <div id="render-eta" class="eta-text" aria-live="polite">กำลังประเมินเวลา...</div>
-        <div class="job-actions"><button id="cancel-render" class="danger">ยกเลิกการสร้างวิดีโอ</button></div>
-        <div id="render-logs" class="logs"></div>
+    <!-- Right Pane: Fast Delegated Cue Editor -->
+    <div class="cue-pane">
+      <div class="cue-toolbar">
+        <div class="tool-group">
+          <button id="undo" class="btn btn-ghost btn-sm" type="button" title="Undo" disabled>↶</button>
+          <button id="redo" class="btn btn-ghost btn-sm" type="button" title="Redo" disabled>↷</button>
+        </div>
+        <button id="toggle-find" class="btn btn-ghost btn-sm" type="button" data-i18n="btn_find">⌕ ค้นหา</button>
+        <button id="play-current" class="btn btn-ghost btn-sm" type="button">▶ <span data-i18n="btn_play_cue">เล่นช่วงนี้</span></button>
+        <button id="btn-follow-play" class="toggle-pill active" type="button" aria-pressed="true" data-i18n="btn_follow">
+          ◎ ติดตามการเล่น
+        </button>
+        <button id="btn-filter-warn" class="toggle-pill" type="button" aria-pressed="false">
+          ⚠ <span id="warn-filter-label" data-i18n="btn_warn_filter">แจ้งเตือน</span> (<span id="warn-filter-count">0</span>)
+        </button>
+        <button id="add-cue" class="btn btn-ghost btn-sm" type="button" style="margin-left:auto;" data-i18n="btn_add_cue">
+          ＋ เพิ่มบรรทัด
+        </button>
       </div>
-      <div id="render-result" class="render-result" hidden>
-        <div><strong>วิดีโอพร้อมซับสร้างเสร็จแล้ว</strong><p class="hint">นี่คือไฟล์ MP4 ผลลัพธ์จริงที่ฝังคำบรรยายแล้ว</p></div>
-        <video id="render-output-player" controls preload="metadata"></video>
-        <button id="download-video" class="success">ดาวน์โหลดวิดีโอ</button>
-      </div>
-    </section>
-  </section>
-</main>
 
-<dialog id="glossary-dialog">
-  <div class="dialog-head"><div><h2>สมุดคำศัพท์</h2><p>บันทึกชื่อเฉพาะหรือคำที่ระบบมักฟังผิด เพื่อใช้กับงานนี้และช่วย Whisper ในรอบถัดไป</p></div><button id="close-glossary" class="icon-only" aria-label="ปิด">×</button></div>
-  <div class="glossary-guide"><strong>ตัวอย่าง:</strong> “พรีเมียโปร” → “Premiere Pro” หรือ “คร” → เว้นว่างเพื่อลบคำ</div>
-  <div class="glossary-columns"><span>คำที่มักพบผิด/ต้องการลบ</span><span>คำที่ถูกต้อง (เว้นว่าง = ลบ)</span><span></span></div>
-  <div id="glossary-list"></div>
-  <div class="glossary-tools"><button id="add-term" class="secondary">＋ เพิ่มคำ</button><button id="import-glossary" class="secondary">นำเข้า</button><button id="export-glossary" class="secondary">ส่งออก</button><input id="glossary-import-file" type="file" accept=".json,.txt,.csv" hidden></div>
-  <div class="dialog-actions"><span id="glossary-message" class="hint"></span><button id="apply-glossary" class="secondary">ใช้กับคำบรรยายนี้</button><button id="save-glossary">บันทึกสมุดคำศัพท์</button></div>
+      <!-- Find & Replace Panel -->
+      <div id="find-panel" class="find-panel" hidden>
+        <input id="find-text" type="text" placeholder="ค้นหา...">
+        <input id="replace-text" type="text" placeholder="แทนที่ด้วย...">
+        <label class="checkbox-inline"><input id="match-case" type="checkbox"> <span data-i18n="match_case">ตัวพิมพ์ตรงกัน</span></label>
+        <button id="replace-all" class="btn btn-primary btn-sm" type="button" data-i18n="btn_replace_all">แทนที่ทั้งหมด</button>
+        <span id="replace-result" class="hint"></span>
+      </div>
+
+      <!-- Quality Summary Strip -->
+      <div class="quality-bar">
+        <div class="quality-bar-left">
+          <span id="quality-summary" class="hint">...</span>
+          <div id="quality-filters" class="quality-filters"></div>
+        </div>
+        <button id="next-quality-issue" class="btn btn-ghost btn-sm" type="button" disabled data-i18n="btn_next_issue">
+          ปัญหาถัดไป ↓
+        </button>
+      </div>
+
+      <!-- Fast Cue List (event-delegated, in-place updates) -->
+      <div id="cue-list" class="cue-list"></div>
+
+      <div class="editor-footer">
+        <button id="add-cue-bottom" class="btn btn-ghost btn-sm" type="button" data-i18n="btn_add_cue_bottom">
+          ＋ เพิ่มบรรทัดท้ายรายการ
+        </button>
+      </div>
+    </div>
+  </section>
+</div>
+
+<!-- ======================== GLOSSARY DIALOG ======================== -->
+<dialog id="glossary-dialog" class="srt-dialog">
+  <div class="dialog-head">
+    <div>
+      <h2 data-i18n="glossary_title">สมุดคำศัพท์</h2>
+      <p class="hint" data-i18n="glossary_desc">บันทึกชื่อเฉพาะหรือคำที่ระบบมักฟังผิด เพื่อใช้กับงานนี้และช่วย Whisper ในรอบถัดไป</p>
+    </div>
+    <button id="close-glossary" class="btn btn-ghost btn-sm" type="button" aria-label="Close">×</button>
+  </div>
+  <div class="glossary-guide" data-i18n="glossary_guide">
+    ตัวอย่าง: “พรีเมียโปร” → “Premiere Pro” หรือเว้นช่องขวาว่างเพื่อลบคำ
+  </div>
+  <div class="glossary-columns">
+    <span data-i18n="glossary_col_from">คำที่มักพบผิด / ต้องการลบ</span>
+    <span data-i18n="glossary_col_to">คำที่ถูกต้อง (เว้นว่าง = ลบ)</span>
+    <span></span>
+  </div>
+  <div id="glossary-list" class="glossary-list"></div>
+  <div class="glossary-tools">
+    <button id="add-term" class="btn btn-ghost btn-sm" type="button" data-i18n="glossary_add">＋ เพิ่มคำ</button>
+    <button id="import-glossary" class="btn btn-ghost btn-sm" type="button" data-i18n="glossary_import">นำเข้า</button>
+    <button id="export-glossary" class="btn btn-ghost btn-sm" type="button" data-i18n="glossary_export">ส่งออก</button>
+    <input id="glossary-import-file" type="file" accept=".json,.txt,.csv" hidden>
+  </div>
+  <div class="dialog-actions">
+    <span id="glossary-message" class="hint"></span>
+    <div class="dialog-actions-btns">
+      <button id="apply-glossary" class="btn btn-ghost btn-sm" type="button" data-i18n="glossary_apply">ใช้กับคำบรรยายนี้</button>
+      <button id="save-glossary" class="btn btn-accent btn-sm" type="button" data-i18n="glossary_save">บันทึกสมุดคำศัพท์</button>
+    </div>
+  </div>
 </dialog>
-<div id="toast" role="status" aria-live="polite"></div>
-<div hidden aria-hidden="true"><button id="save-srt" type="button"></button><button id="download-srt" type="button"></button><button id="download-txt" type="button"></button></div>
+
+<!-- ======================== NON-BLOCKING CONFIRM MODAL ======================== -->
+<div class="modal-backdrop" id="confirm-modal" hidden>
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+    <h3 id="modal-title"></h3>
+    <p id="modal-body"></p>
+    <div class="modal-actions">
+      <button class="btn btn-ghost" id="modal-cancel" type="button"></button>
+      <button class="btn btn-danger-soft" id="modal-secondary" type="button" hidden></button>
+      <button class="btn btn-accent" id="modal-confirm" type="button"></button>
+    </div>
+  </div>
+</div>
+
+<!-- ======================== TOAST ======================== -->
+<div id="toast" class="toast" role="status" aria-live="polite"></div>
+
 <script type="module" src="static/app.js"></script>
 </body>
 </html>
