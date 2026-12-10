@@ -165,6 +165,17 @@ $manifest = [ordered]@{
 $utf8NoBom = New-Object Text.UTF8Encoding($false)
 [IO.File]::WriteAllText((Join-Path $stagedDir "runtime-manifest.json"), $manifest, $utf8NoBom)
 
+$licenseFiles = @(
+    (Join-Path $pluginRoot "licenses\paxa-poopeyasr-NOTICE.txt"),
+    (Join-Path $pluginRoot "licenses\paxa-poopeyasr-Apache-2.0.txt")
+)
+foreach ($licenseFile in $licenseFiles) {
+    if (-not (Test-Path -LiteralPath $licenseFile -PathType Leaf)) {
+        throw "Required Paxa license/notice file not found: $licenseFile"
+    }
+    Copy-Item -LiteralPath $licenseFile -Destination $stagedDir -Force
+}
+
 if (Test-Path -LiteralPath $archive) {
     Remove-Item -LiteralPath $archive -Force
 }

@@ -3,6 +3,7 @@ import { appState } from './state.js';
 import { getLang } from './i18n.js';
 import { toast } from './modal.js';
 import {
+  engineAttribution,
   getEngineInfo,
   isEngineRuntimeReady,
   normalizeEngine,
@@ -29,6 +30,32 @@ export function stopEnginePolling() {
   enginePollActiveId = null;
 }
 
+function renderAttributionElement(el, info) {
+  if (!el) return;
+  const attr = engineAttribution(info, getLang());
+  if (!attr) {
+    el.hidden = true;
+    el.replaceChildren();
+    return;
+  }
+  const nodes = [];
+  if (attr.url && /^https?:\/\//i.test(attr.url)) {
+    const link = document.createElement('a');
+    link.href = attr.url;
+    link.target = '_blank';
+    link.rel = 'noopener noreferrer';
+    link.textContent = attr.text;
+    nodes.push(link);
+  } else {
+    nodes.push(document.createTextNode(attr.text));
+  }
+  if (attr.commercialNote) {
+    nodes.push(document.createTextNode(` · ${attr.commercialNote}`));
+  }
+  el.replaceChildren(...nodes);
+  el.hidden = false;
+}
+
 export function renderEngineToggle() {
   const current = normalizeEngine(appState.engine);
   const isPaxa = current === 'paxa';
@@ -46,6 +73,11 @@ export function renderEngineToggle() {
     langSelect.disabled = isPaxa;
   }
   if (paxaLangDisplay) paxaLangDisplay.hidden = !isPaxa;
+
+  renderAttributionElement(
+    $('engine-attribution'),
+    getEngineInfo(appState.enginesData, current),
+  );
 }
 
 export function renderPaxaRuntimeBanner() {
@@ -65,6 +97,7 @@ export function renderPaxaRuntimeBanner() {
   }
 
   banner.hidden = false;
+  renderAttributionElement($('paxa-runtime-attribution'), info);
 
   const isEn = getLang() === 'en';
   const status = info.download_status || 'not_downloaded';
@@ -197,6 +230,7 @@ export async function loadEngines() {
       stopEnginePolling();
     }
 
+    renderEngineToggle();
     renderPaxaRuntimeBanner();
     refreshBusyCb();
     return data;

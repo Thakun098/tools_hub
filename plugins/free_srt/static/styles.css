@@ -515,6 +515,22 @@ a { color: inherit; text-decoration: none; }
 .engine-option.active .engine-option-hint {
   color: var(--text-soft);
 }
+.engine-attribution,
+.engine-runtime-attribution {
+  font-size: 11.5px;
+  color: var(--muted);
+  line-height: 1.35;
+}
+.engine-attribution a,
+.engine-runtime-attribution a {
+  color: var(--primary);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.engine-attribution a:hover,
+.engine-runtime-attribution a:hover {
+  color: var(--primary-hover);
+}
 
 .engine-runtime-banner {
   display: flex;

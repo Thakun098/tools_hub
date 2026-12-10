@@ -119,6 +119,10 @@ def test_get_engines_metadata_attribution_and_env_overrides(make_app, monkeypatc
     assert whisper["builtin"] is True
     assert whisper["supports_gpu"] is True
     assert whisper["supports_language_selection"] is True
+    assert whisper["license"] == "MIT"
+    assert whisper["attribution"] == "whisper.cpp"
+    assert whisper["source_url"] == "https://github.com/ggml-org/whisper.cpp"
+    assert whisper["commercial_use_allowed"] is True
     assert whisper["download_available"] is False
 
     paxa = by_id["paxa"]
@@ -129,6 +133,7 @@ def test_get_engines_metadata_attribution_and_env_overrides(make_app, monkeypatc
     assert paxa["license"] == "CC BY-SA 4.0"
     assert "Paxa" in paxa["attribution"]
     assert paxa["source_url"].startswith("https://huggingface.co/")
+    assert paxa["commercial_use_allowed"] is True
     assert paxa["download_available"] is True
     assert paxa["download_size"] == "195 MB"
     assert paxa["download_status"] == "not_downloaded"

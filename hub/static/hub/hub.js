@@ -79,6 +79,14 @@
       lifecycle_note_no_launcher: 'โหมดพัฒนา (ไม่ได้เปิดผ่าน Launcher) — ปุ่มรีสตาร์ต/ปิดถูกปิดใช้งาน',
       lifecycle_note_loading: 'กำลังตรวจสอบสถานะเซิร์ฟเวอร์…',
       logs_card_title: 'บันทึกการทำงาน (Hub Logs)',
+      btn_licenses: 'ลิขสิทธิ์',
+      licenses_card_title: 'ลิขสิทธิ์และประกาศบุคคลที่สาม',
+      licenses_loading: 'กำลังโหลดข้อมูลลิขสิทธิ์…',
+      licenses_empty: 'ไม่พบประกาศลิขสิทธิ์บุคคลที่สามจากปลั๊กอินที่ติดตั้ง',
+      licenses_files_label: 'ไฟล์ข้อความลิขสิทธิ์ฉบับเต็ม',
+      licenses_file_loading: 'กำลังโหลดไฟล์ลิขสิทธิ์…',
+      licenses_file_error: 'ไม่สามารถโหลดไฟล์ลิขสิทธิ์ได้',
+      licenses_count: '{count} ปลั๊กอิน',
       tag_ready: 'พร้อมใช้',
       tag_failed: 'โหลดไม่สำเร็จ',
       tag_bundled: 'ติดมากับระบบ',
@@ -168,6 +176,14 @@
       lifecycle_note_no_launcher: 'Development mode (not started by launcher) — Restart/Quit disabled.',
       lifecycle_note_loading: 'Checking server status…',
       logs_card_title: 'Live Hub Logs',
+      btn_licenses: 'Licenses',
+      licenses_card_title: 'Third-Party Licenses',
+      licenses_loading: 'Loading third-party licenses…',
+      licenses_empty: 'No third-party license notices found in installed plugins.',
+      licenses_files_label: 'Full license texts',
+      licenses_file_loading: 'Loading license file…',
+      licenses_file_error: 'Could not load license file',
+      licenses_count: '{count} plugins',
       tag_ready: 'Ready',
       tag_failed: 'Failed',
       tag_bundled: 'Bundled',
@@ -235,6 +251,10 @@
     pollTimer: null,
     storageLoaded: false,
     logsLoaded: false,
+    licensesLoaded: false,
+    licensesData: [],
+    licenseFileCache: new Map(),
+    openLicenseFiles: new Set(),
   };
 
   const $ = (id) => document.getElementById(id);
@@ -375,6 +395,7 @@
     renderRailTools();
     renderManagePlugins();
     renderGlobalTaskBar();
+    if (state.licensesLoaded) renderLicenses();
   }
 
   function syncThemeLangControls() {
@@ -490,6 +511,7 @@
     if (viewId === 'hub-settings') {
       if (!state.storageLoaded) fetchStorage();
       if (!state.logsLoaded) fetchLogs();
+      if (!state.licensesLoaded) fetchLicenses();
     } else if (viewId === 'hub-updates') {
       fetchHealth();
     }
@@ -510,6 +532,15 @@
 
   $('topbar-restart-pill').addEventListener('click', () => switchView('hub-updates'));
   $('btn-empty-go-install').addEventListener('click', () => switchView('hub-updates'));
+  $('btn-rail-licenses').addEventListener('click', () => {
+    switchView('hub-settings');
+    requestAnimationFrame(() => {
+      const card = $('hub-licenses-card');
+      if (card && typeof card.scrollIntoView === 'function') {
+        card.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }
+    });
+  });
   $('btn-clear-search').addEventListener('click', () => {
     $('hub-search').value = '';
     applySearchFilter();
@@ -1187,6 +1218,234 @@
       showToast('Copy failed', 'error');
     }
   });
+
+  // ── Third-Party Licenses ──────────────────────────────────────────
+  function appendInlineMarkdown(parent, text) {
+    const tokenRe = /`([^`]+)`|\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)|(https?:\/\/[^\s<>()]+)/g;
+    let lastIndex = 0;
+    let match;
+
+    while ((match = tokenRe.exec(text)) !== null) {
+      if (match.index > lastIndex) {
+        parent.appendChild(document.createTextNode(text.slice(lastIndex, match.index)));
+      }
+      if (match[1] !== undefined) {
+        parent.appendChild(el('code', 'license-md-code', match[1]));
+      } else if (match[2] !== undefined && match[3] !== undefined) {
+        const link = el('a', 'license-md-link', match[2]);
+        link.href = match[3];
+        link.target = '_blank';
+        link.rel = 'noopener noreferrer';
+        parent.appendChild(link);
+      } else if (match[4] !== undefined) {
+        let rawUrl = match[4];
+        let trailing = '';
+        while (rawUrl.length > 0 && /[.,;:!?]$/.test(rawUrl)) {
+          trailing = rawUrl.slice(-1) + trailing;
+          rawUrl = rawUrl.slice(0, -1);
+        }
+        const link = el('a', 'license-md-link', rawUrl);
+        link.href = rawUrl;
+        link.target = '_blank';
+        link.rel = 'noopener noreferrer';
+        parent.appendChild(link);
+        if (trailing) {
+          parent.appendChild(document.createTextNode(trailing));
+        }
+      }
+      lastIndex = tokenRe.lastIndex;
+    }
+
+    if (lastIndex < text.length) {
+      parent.appendChild(document.createTextNode(text.slice(lastIndex)));
+    }
+  }
+
+  function renderSafeMarkdown(markdown) {
+    const fragment = document.createDocumentFragment();
+    const lines = String(markdown || '').split(/\r?\n/);
+    let paragraphLines = [];
+    let currentList = null;
+
+    function flushParagraph() {
+      if (!paragraphLines.length) return;
+      const p = el('p', 'license-md-p');
+      appendInlineMarkdown(p, paragraphLines.join(' '));
+      fragment.appendChild(p);
+      paragraphLines = [];
+    }
+
+    function flushList() {
+      if (!currentList) return;
+      fragment.appendChild(currentList);
+      currentList = null;
+    }
+
+    lines.forEach((rawLine) => {
+      const trimmed = rawLine.trim();
+      if (!trimmed) {
+        flushParagraph();
+        flushList();
+        return;
+      }
+
+      const headingMatch = /^(#{1,3})\s+(.*)$/.exec(trimmed);
+      if (headingMatch) {
+        flushParagraph();
+        flushList();
+        const level = headingMatch[1].length;
+        const tag = level === 1 ? 'h4' : level === 2 ? 'h5' : 'h6';
+        const heading = el(tag, `license-md-h${level}`);
+        appendInlineMarkdown(heading, headingMatch[2].trim());
+        fragment.appendChild(heading);
+        return;
+      }
+
+      const bulletMatch = /^(\s*)[-*]\s+(.*)$/.exec(rawLine);
+      if (bulletMatch) {
+        flushParagraph();
+        if (!currentList) {
+          currentList = el('ul', 'license-md-list');
+        }
+        const li = el('li', bulletMatch[1].length >= 2 ? 'license-md-subitem' : '');
+        appendInlineMarkdown(li, bulletMatch[2].trim());
+        currentList.appendChild(li);
+        return;
+      }
+
+      flushList();
+      paragraphLines.push(trimmed);
+    });
+
+    flushParagraph();
+    flushList();
+    return fragment;
+  }
+
+  async function toggleLicenseFile(pluginId, filename, pill, panel, pre) {
+    const cacheKey = `${pluginId}/${filename}`;
+    const isOpen = state.openLicenseFiles.has(cacheKey);
+    if (isOpen) {
+      state.openLicenseFiles.delete(cacheKey);
+      pill.classList.remove('active');
+      pill.setAttribute('aria-expanded', 'false');
+      panel.hidden = true;
+      return;
+    }
+
+    state.openLicenseFiles.add(cacheKey);
+    pill.classList.add('active');
+    pill.setAttribute('aria-expanded', 'true');
+    panel.hidden = false;
+
+    if (state.licenseFileCache.has(cacheKey)) {
+      pre.textContent = state.licenseFileCache.get(cacheKey);
+      return;
+    }
+
+    pre.textContent = t('licenses_file_loading');
+    try {
+      const resp = await fetch(
+        `/api/hub/licenses/${encodeURIComponent(pluginId)}/${encodeURIComponent(filename)}`,
+        { cache: 'no-store' }
+      );
+      const data = await resp.json().catch(() => ({}));
+      if (!resp.ok) throw new Error(data.error || `HTTP ${resp.status}`);
+      const content = typeof data.content === 'string' ? data.content : '';
+      state.licenseFileCache.set(cacheKey, content);
+      pre.textContent = content;
+    } catch (error) {
+      pre.textContent = `${t('licenses_file_error')}: ${error.message}`;
+    }
+  }
+
+  function renderLicenses() {
+    const container = $('licenses-list');
+    const badge = $('licenses-count-badge');
+    if (!container || !badge) return;
+
+    const entries = state.licensesData || [];
+    badge.textContent = t('licenses_count', { count: entries.length });
+    container.replaceChildren();
+
+    if (!entries.length) {
+      container.appendChild(el('p', 'muted-copy', t('licenses_empty')));
+      return;
+    }
+
+    entries.forEach((item) => {
+      const section = el('section', 'license-plugin');
+
+      const head = el('div', 'license-plugin-head');
+      const titleGroup = el('div', 'license-plugin-title');
+      titleGroup.append(
+        el('strong', '', item.name || item.id),
+        el('span', 'tag', `v${item.version || '0.0.0'}`)
+      );
+      head.append(titleGroup, el('small', 'license-plugin-id', item.id));
+      section.appendChild(head);
+
+      if (item.notices_markdown) {
+        const mdWrap = el('div', 'license-markdown');
+        mdWrap.appendChild(renderSafeMarkdown(item.notices_markdown));
+        section.appendChild(mdWrap);
+      }
+
+      const files = item.license_files || [];
+      if (files.length) {
+        const filesWrap = el('div', 'license-files-section');
+        filesWrap.appendChild(el('div', 'license-files-label', t('licenses_files_label')));
+
+        const pills = el('div', 'license-files-pills');
+        const panels = el('div', 'license-files-panels');
+
+        files.forEach((filename) => {
+          const cacheKey = `${item.id}/${filename}`;
+          const isOpen = state.openLicenseFiles.has(cacheKey);
+
+          const pill = el('button', 'btn btn-ghost btn-sm license-file-pill' + (isOpen ? ' active' : ''), filename);
+          pill.type = 'button';
+          pill.setAttribute('aria-expanded', String(isOpen));
+
+          const panel = el('div', 'license-file-panel');
+          panel.hidden = !isOpen;
+          const panelTitle = el('div', 'license-file-panel-title', filename);
+          const pre = el('pre', 'license-file-viewer');
+          if (isOpen && state.licenseFileCache.has(cacheKey)) {
+            pre.textContent = state.licenseFileCache.get(cacheKey);
+          }
+          panel.append(panelTitle, pre);
+
+          pill.addEventListener('click', () => toggleLicenseFile(item.id, filename, pill, panel, pre));
+          pills.appendChild(pill);
+          panels.appendChild(panel);
+        });
+
+        filesWrap.append(pills, panels);
+        section.appendChild(filesWrap);
+      }
+
+      container.appendChild(section);
+    });
+  }
+
+  async function fetchLicenses() {
+    const container = $('licenses-list');
+    try {
+      const resp = await fetch('/api/hub/licenses', { cache: 'no-store' });
+      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+      const data = await resp.json();
+      state.licensesData = Array.isArray(data.plugins) ? data.plugins : [];
+      state.licensesLoaded = true;
+      renderLicenses();
+    } catch (error) {
+      if (container) {
+        container.replaceChildren(el('p', 'status-line error', error.message));
+      }
+    }
+  }
+
+  $('btn-refresh-licenses').addEventListener('click', fetchLicenses);
 
   // ── Health, Restart & Shutdown ────────────────────────────────────
   function updateHealthUI() {

@@ -97,6 +97,21 @@ export function modelAttribution(model) {
   };
 }
 
+export function engineAttribution(engineInfo, lang = 'th') {
+  if (!engineInfo?.attribution) return null;
+  const text = engineInfo.license
+    ? `${engineInfo.attribution} (${engineInfo.license})`
+    : engineInfo.attribution;
+  const commercialNote = engineInfo.commercial_use_allowed
+    ? (lang === 'en' ? 'Commercial use allowed' : 'ใช้งานเชิงพาณิชย์ได้')
+    : '';
+  return {
+    text,
+    url: engineInfo.source_url || '',
+    commercialNote,
+  };
+}
+
 export function gpuAutoDownloadTarget(data, preferences = {}) {
   if (!data || preferences.gpu_auto_download === false) return null;
   const backend = data.recommended_backend;

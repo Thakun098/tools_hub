@@ -234,6 +234,7 @@ class Runtime:
                 "license": info.get("license"),
                 "attribution": info.get("attribution"),
                 "source_url": info.get("source_url"),
+                "commercial_use_allowed": bool(info.get("commercial_use_allowed")),
                 "download_available": False if builtin else bool(info.get("url")),
                 "download_size": "" if builtin else info.get("size", ""),
                 "download_status": (

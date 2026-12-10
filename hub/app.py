@@ -21,6 +21,7 @@ from hub.plugin_install import (
     uninstall_plugin,
 )
 from hub.plugin_loader import discover_plugins, load_all_plugins
+from hub.services.licenses import collect_plugin_licenses, read_plugin_license_file
 from hub.services.process import get_default_process_group
 from hub.services.storage import cleanup_storage, get_storage_summary, read_log_tail
 from hub.services.tasks import HubTaskRegistry
@@ -401,6 +402,19 @@ def create_app(config=None):
         except ValueError as error:
             return jsonify(error=str(error)), 400
         return jsonify(result)
+
+    @flask_app.get("/api/hub/licenses")
+    def hub_licenses():
+        return jsonify({"plugins": collect_plugin_licenses(plugins)})
+
+    @flask_app.get("/api/hub/licenses/<plugin_id>/<path:filename>")
+    def hub_license_file(plugin_id, filename):
+        content, error_code = read_plugin_license_file(plugins, plugin_id, filename)
+        if error_code == "invalid_filename":
+            return jsonify(error="Invalid license filename"), 400
+        if error_code == "not_found":
+            return jsonify(error="License file not found"), 404
+        return jsonify(plugin_id=plugin_id, filename=filename, content=content)
 
     @flask_app.route("/api/hub/health")
     def hub_health():

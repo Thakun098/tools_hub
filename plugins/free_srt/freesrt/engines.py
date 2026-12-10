@@ -30,6 +30,10 @@ ENGINES_INFO = {
         "supports_gpu": True,
         "supports_language_selection": True,
         "executable_name": "whisper-cli.exe",
+        "license": "MIT",
+        "attribution": "whisper.cpp",
+        "source_url": "https://github.com/ggml-org/whisper.cpp",
+        "commercial_use_allowed": True,
     },
     "paxa": {
         "name": "Paxa ASR (PoopeyASR)",
@@ -42,6 +46,7 @@ ENGINES_INFO = {
         "license": "CC BY-SA 4.0",
         "attribution": "Paxa PoopeyASR by Paxa Labs",
         "source_url": "https://huggingface.co/paxalabs/paxa-poopeyasr-50m",
+        "commercial_use_allowed": True,
         **_paxa_runtime_artifact(),
     },
 }

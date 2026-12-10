@@ -59,6 +59,9 @@
           <button class="btn btn-ghost btn-sm" id="btn-rail-restart" type="button" data-i18n="btn_restart">รีสตาร์ต</button>
           <button class="btn btn-danger-soft btn-sm" id="btn-rail-quit" type="button" data-i18n="btn_quit">ปิด Hub</button>
         </div>
+        <div class="rail-footer-meta">
+          <button class="rail-footer-link" id="btn-rail-licenses" type="button" data-i18n="btn_licenses">ลิขสิทธิ์</button>
+        </div>
       </div>
     </aside>
 
@@ -269,6 +272,20 @@
               </div>
             </div>
 
+            <div class="card" id="hub-licenses-card">
+              <div class="card-head">
+                <div class="card-head-title-group">
+                  <span class="card-title" data-i18n="licenses_card_title">ลิขสิทธิ์และประกาศบุคคลที่สาม</span>
+                  <span class="tag" id="licenses-count-badge">—</span>
+                </div>
+                <div class="card-head-actions">
+                  <button class="btn btn-ghost btn-sm" id="btn-refresh-licenses" type="button" data-i18n="btn_refresh">รีเฟรช</button>
+                </div>
+              </div>
+              <div class="card-body stack-md" id="licenses-list">
+                <p class="muted-copy" data-i18n="licenses_loading">กำลังโหลดข้อมูลลิขสิทธิ์…</p>
+              </div>
+            </div>
           </div>
         </section>
       </main>
