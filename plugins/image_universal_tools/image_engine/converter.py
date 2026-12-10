@@ -4,10 +4,11 @@ from PIL import Image, ImageColor
 
 from .image_policy import load_image
 from .output_paths import AtomicOutput
+from .svg import VECTOR_MAX_PIXELS, save_svg
 
 
-SUPPORTED_OUTPUTS = {"PNG", "JPEG", "WEBP", "BMP", "TIFF"}
-ALPHA_OUTPUTS = {"PNG", "WEBP", "TIFF"}
+SUPPORTED_OUTPUTS = {"PNG", "JPEG", "WEBP", "BMP", "TIFF", "SVG"}
+ALPHA_OUTPUTS = {"PNG", "WEBP", "TIFF", "SVG"}
 
 
 def _flatten(image, color):
@@ -28,6 +29,12 @@ def convert_image(input_path, output_path, settings, max_pixels):
     if not 1 <= quality <= 100:
         raise ValueError("quality ต้องอยู่ระหว่าง 1 ถึง 100")
     background = settings.get("background", "transparent")
+    svg_mode = settings.get("svg_mode", "embedded")
+    if output_format == "SVG":
+        if svg_mode not in ("embedded", "vector"):
+            raise ValueError("โหมด SVG ไม่รองรับ")
+        if svg_mode == "vector":
+            max_pixels = min(max_pixels, VECTOR_MAX_PIXELS)
 
     loaded = load_image(input_path, max_pixels=max_pixels)
     image = loaded.image
@@ -53,7 +60,10 @@ def convert_image(input_path, output_path, settings, max_pixels):
         save_options.update(compression="tiff_deflate")
 
     with AtomicOutput(output_path) as temporary_path:
-        image.save(temporary_path, format=output_format, **save_options)
+        if output_format == "SVG":
+            save_svg(image, temporary_path, svg_mode)
+        else:
+            image.save(temporary_path, format=output_format, **save_options)
     return {
         "format": output_format,
         "width": image.width,

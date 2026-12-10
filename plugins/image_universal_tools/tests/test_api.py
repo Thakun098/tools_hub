@@ -4,6 +4,7 @@ from pathlib import Path
 import tempfile
 import time
 import unittest
+import xml.etree.ElementTree as ET
 
 from PIL import Image
 
@@ -96,6 +97,44 @@ class PluginApiTest(unittest.TestCase):
             self.assertEqual(image.format, "WEBP")
             self.assertFalse(image.getexif())
         downloaded.close()
+
+    def test_svg_api_default_and_vector_downloads(self):
+        capabilities = self.client.get("/image-tools/api/capabilities").get_json()
+        self.assertIn("SVG", capabilities["formats"])
+        for index, mode in enumerate((None, "vector"), start=1):
+            with self.subTest(mode=mode):
+                upload_id = self._upload(png_bytes(), f"source-{index}.png")
+                settings = {"format": "SVG", "background": "transparent"}
+                if mode:
+                    settings["svg_mode"] = mode
+                created = self.client.post("/image-tools/api/jobs", json={
+                    "upload_ids": [upload_id], "operation": "convert", "settings": settings,
+                })
+                self.assertEqual(created.status_code, 201, created.get_data(as_text=True))
+                jobs = self._wait_jobs(index)
+                job = next(job for job in jobs if job["filename"] == f"source-{index}.png")
+                self.assertEqual(job["status"], "completed", job.get("error"))
+                downloaded = self.client.get(job["output_url"])
+                self.assertEqual(downloaded.status_code, 200)
+                self.assertEqual(downloaded.mimetype, "image/svg+xml")
+                self.assertIn(".svg", downloaded.headers["Content-Disposition"])
+                root = ET.fromstring(downloaded.data)
+                if mode == "vector":
+                    self.assertTrue(root.findall("{http://www.w3.org/2000/svg}path"))
+                else:
+                    self.assertIsNotNone(root.find("{http://www.w3.org/2000/svg}image"))
+                downloaded.close()
+
+    def test_svg_api_rejects_unknown_mode_before_creating_job(self):
+        for mode in ("unknown", None, [], {}):
+            with self.subTest(mode=mode):
+                upload_id = self._upload(png_bytes(), "source.png")
+                response = self.client.post("/image-tools/api/jobs", json={
+                    "upload_ids": [upload_id], "operation": "convert",
+                    "settings": {"format": "SVG", "svg_mode": mode},
+                })
+                self.assertEqual(response.status_code, 400)
+                self.assertEqual(self.client.get("/image-tools/api/jobs").get_json()["jobs"], [])
 
     def test_corrupt_file_does_not_stop_next_job(self):
         corrupt_id = self._upload(b"not-an-image", "broken.png")

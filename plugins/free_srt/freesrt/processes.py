@@ -47,7 +47,23 @@ def terminate_process_tree(process):
             pass
 
 
+def assign_to_process_group(runtime, process):
+    """Assign a spawned child process to Tools Hub's optional Win32 Job Object."""
+    if runtime is None or process is None:
+        return
+    group = getattr(runtime, "process_group", None)
+    if group is None:
+        return
+    assign = getattr(group, "assign_process", None)
+    if callable(assign):
+        try:
+            assign(process)
+        except Exception:
+            pass
+
+
 def set_active_process(runtime, job, process):
+    assign_to_process_group(runtime, process)
     runtime.jobs.set_process(job, process)
     if job["_cancel_event"].is_set():
         terminate_process_tree(process)

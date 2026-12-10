@@ -22,6 +22,7 @@ def register(plugin_dir, manifest, hub_paths):
         upload_root=hub_paths.plugin_uploads(manifest["id"]),
         output_root=hub_paths.plugin_outputs(manifest["id"]),
         url_prefix=manifest["url_prefix"],
+        hub_paths=hub_paths,
     )
     runtime = create_runtime(runtime_config)
     blueprint = Blueprint(

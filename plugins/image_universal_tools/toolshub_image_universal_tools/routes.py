@@ -46,7 +46,9 @@ def attach_routes(blueprint, runtime):
     @blueprint.get("/api/capabilities")
     def capabilities():
         return jsonify(
-            formats=["PNG", "JPEG", "WebP", "BMP", "TIFF"],
+            formats=["PNG", "JPEG", "WebP", "BMP", "TIFF", "SVG"],
+            svg_modes=["embedded", "vector"],
+            svg_vector_max_pixels=4_000_000,
             max_pixels=50_000_000,
             max_upload_bytes=200 * 1024 * 1024,
             cpu_only=True,

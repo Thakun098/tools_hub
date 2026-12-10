@@ -1,4 +1,5 @@
 """Launch Tools Hub as a portable local application."""
+
 import json
 import os
 import socket
@@ -10,10 +11,25 @@ import traceback
 import urllib.request
 import webbrowser
 
+from hub.services.tray import start_tray
+
+PORT_FILE = "hub_port.txt"
+
+_server_lock = threading.Lock()
+_active_server = None
+_local_opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
+
+def runtime_dir():
+    if getattr(sys, "frozen", False):
+        return os.path.dirname(os.path.abspath(sys.executable))
+    return os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
 
 def write_startup_error():
-    base = os.path.dirname(os.path.abspath(sys.executable)) if getattr(sys, "frozen", False) else os.path.dirname(os.path.abspath(__file__))
+    base = runtime_dir()
     try:
+        os.makedirs(base, exist_ok=True)
         with open(os.path.join(base, "hub_startup.log"), "a", encoding="utf-8") as log_file:
             log_file.write(traceback.format_exc())
             log_file.write("\n")
@@ -21,21 +37,60 @@ def write_startup_error():
         pass
 
 
-def run_server(application, port):
+def create_wsgi_server(application, port):
+    """Create a production WSGI server using waitress, falling back to werkzeug."""
     try:
-        application.run(host="127.0.0.1", port=port, debug=False, use_reloader=False, threaded=True)
+        from waitress.server import create_server as waitress_create_server
+    except ImportError:
+        waitress_create_server = None
+
+    if waitress_create_server is not None:
+        return waitress_create_server(application, host="127.0.0.1", port=port, threads=12)
+
+    from werkzeug.serving import make_server
+
+    return make_server("127.0.0.1", port, application, threaded=True)
+
+
+def stop_server():
+    """Gracefully stop the active WSGI server if one is running."""
+    global _active_server
+    with _server_lock:
+        srv = _active_server
+        _active_server = None
+    if srv is None:
+        return
+    try:
+        if hasattr(srv, "close") and not hasattr(srv, "serve_forever"):
+            srv.close()
+        elif hasattr(srv, "shutdown"):
+            srv.shutdown()
+            if hasattr(srv, "server_close"):
+                srv.server_close()
+        elif hasattr(srv, "close"):
+            srv.close()
+    except Exception:
+        pass
+
+
+def run_server(application, port):
+    global _active_server
+    try:
+        srv = create_wsgi_server(application, port)
+        with _server_lock:
+            _active_server = srv
+        try:
+            if hasattr(srv, "run"):
+                srv.run()
+            else:
+                srv.serve_forever()
+        finally:
+            with _server_lock:
+                if _active_server is srv:
+                    _active_server = None
     except BaseException:
         write_startup_error()
         raise
-
-
-PORT_FILE = "hub_port.txt"
-
-
-def runtime_dir():
-    if getattr(sys, "frozen", False):
-        return os.path.dirname(os.path.abspath(sys.executable))
-    return os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
 def port_file():
@@ -76,7 +131,7 @@ def save_port(port):
 
 def hub_running(port):
     try:
-        with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/hub/health", timeout=1) as response:
+        with _local_opener.open(f"http://127.0.0.1:{port}/api/hub/health", timeout=1) as response:
             health = json.load(response)
         return health.get("app") == "tools-hub" and health.get("status") == "ok"
     except Exception:
@@ -89,11 +144,24 @@ def wait_for_port_release(port, timeout=15):
         time.sleep(0.1)
 
 
+def _restart_env():
+    env = dict(os.environ)
+    env["TOOLS_HUB_RESTARTING"] = "1"
+    if env.pop("TOOLS_HUB_PORT_AUTO", None) == "1":
+        env.pop("PORT", None)
+    return env
+
+
 def restart_process():
-    """Start a fresh Tools Hub on the same port, then end this one so it can take over."""
+    """Start a fresh Tools Hub on the same port, then gracefully close this server."""
     command = [sys.executable, *sys.argv[1:]] if getattr(sys, "frozen", False) else [sys.executable, *sys.argv]
-    subprocess.Popen(command, cwd=os.getcwd(), env=dict(os.environ, TOOLS_HUB_RESTARTING="1"))
-    threading.Timer(0.5, os._exit, args=(0,)).start()
+    subprocess.Popen(command, cwd=os.getcwd(), env=_restart_env())
+    threading.Timer(0.25, stop_server).start()
+
+
+def shutdown_process():
+    """Gracefully stop this Tools Hub server so the process exits cleanly."""
+    threading.Timer(0.25, stop_server).start()
 
 
 def choose_port(saved_port):
@@ -109,11 +177,16 @@ def open_browser(url):
         webbrowser.open(url)
 
 
-def wait_for_server(url, timeout=15):
+def wait_for_server(url, timeout=15, server_thread=None):
+    health_url = url if url.endswith("/api/hub/health") else f"{url.rstrip('/')}/api/hub/health"
     deadline = time.time() + timeout
     while time.time() < deadline:
+        if server_thread is not None and not server_thread.is_alive():
+            return False
         try:
-            with urllib.request.urlopen(url, timeout=0.5):
+            with _local_opener.open(health_url, timeout=0.5) as response:
+                health = json.load(response)
+            if health.get("app") == "tools-hub" and health.get("status") == "ok":
                 return True
         except Exception:
             time.sleep(0.15)
@@ -121,31 +194,52 @@ def wait_for_server(url, timeout=15):
 
 
 def main():
-    env_port = os.environ.get("PORT")
-    preferred = int(env_port) if env_port else read_saved_port()
-    restarting = os.environ.pop("TOOLS_HUB_RESTARTING", None) == "1"
-    if restarting and preferred is not None:
-        wait_for_port_release(preferred)
-    elif preferred is not None and hub_running(preferred):
-        url = f"http://127.0.0.1:{preferred}/"
-        print(f"[hub] Tools Hub is already running on {url}")
-        open_browser(url)
-        return
-    port = preferred if env_port else choose_port(preferred)
-    os.environ["PORT"] = str(port)
+    tray = None
+    process_group = None
     try:
+        env_port = os.environ.get("PORT")
+        preferred = int(env_port) if env_port else read_saved_port()
+        restarting = os.environ.pop("TOOLS_HUB_RESTARTING", None) == "1"
+        if restarting and preferred is not None:
+            wait_for_port_release(preferred)
+        elif preferred is not None and hub_running(preferred):
+            url = f"http://127.0.0.1:{preferred}/"
+            print(f"[hub] Tools Hub is already running on {url}")
+            open_browser(url)
+            return
+        if env_port:
+            port = preferred
+            os.environ.pop("TOOLS_HUB_PORT_AUTO", None)
+        else:
+            port = choose_port(preferred)
+            os.environ["PORT"] = str(port)
+            os.environ["TOOLS_HUB_PORT_AUTO"] = "1"
+
         from hub.app import app
+
         app.config["HUB_RESTART"] = restart_process
+        app.config["HUB_SHUTDOWN"] = shutdown_process
+        process_group = app.extensions.get("hub_process_group")
         url = f"http://127.0.0.1:{port}/"
         print(f"[hub] Starting Tools Hub on {url}")
         server = threading.Thread(target=run_server, args=(app, port), daemon=True)
         server.start()
-        if not wait_for_server(url):
+        if not wait_for_server(url, server_thread=server):
             raise RuntimeError("Tools Hub server did not start within the expected time")
         if not restarting:
             open_browser(url)
+        tray = start_tray(
+            on_open=lambda: open_browser(url),
+            on_restart=restart_process,
+            on_quit=shutdown_process,
+        )
         while server.is_alive():
-            time.sleep(1)
+            time.sleep(0.2)
     except BaseException:
         write_startup_error()
         raise
+    finally:
+        if tray is not None:
+            tray.stop()
+        if process_group is not None:
+            process_group.close()

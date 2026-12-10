@@ -3,6 +3,7 @@
 Image Universal Tools uses the following projects in its separately built engine:
 
 - Pillow — HPND license
+- VTracer — MIT license (see `licenses/vtracer-MIT.txt`)
 - rembg — MIT license
 - ONNX Runtime — MIT license
 - NumPy — BSD-3-Clause license

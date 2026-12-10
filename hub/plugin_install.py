@@ -1,6 +1,7 @@
-"""Install a plugin ZIP built by hub.plugin_package into the external plugins folder."""
+"""Install and uninstall plugin ZIPs built by hub.plugin_package in the external plugins folder."""
 
 import json
+import logging
 import os
 import re
 import shutil
@@ -9,11 +10,14 @@ import uuid
 import zipfile
 from pathlib import PurePosixPath
 
-from hub.plugin_loader import discover_plugins, entry_point_path, validate_manifest
+from hub.plugin_loader import PLUGIN_ID_RE, discover_plugins, entry_point_path, validate_manifest
+
+log = logging.getLogger("hub")
 
 MAX_UNPACKED_BYTES = 4 * 1024 ** 3
 MAX_ENTRIES = 20_000
 MAX_MANIFEST_BYTES = 1024 * 1024
+EXTRACT_CHUNK_BYTES = 64 * 1024
 WINDOWS_DEVICE_NAME = re.compile(r"^(con|prn|aux|nul|com[0-9]|lpt[0-9])(\..*)?$", re.IGNORECASE)
 _install_lock = threading.Lock()
 
@@ -58,6 +62,31 @@ def _archive_root(archive):
     return roots.pop()
 
 
+def _extract_archive_checked(archive, staging):
+    """Stream-extract archive while enforcing MAX_UNPACKED_BYTES on actual decompressed bytes."""
+    total_written = 0
+    staging_abs = os.path.abspath(staging)
+    os.makedirs(staging_abs, exist_ok=True)
+    for info in archive.infolist():
+        rel_path = _check_entry_name(info.filename)
+        dest_path = os.path.abspath(os.path.join(staging_abs, *rel_path.parts))
+        if os.path.commonpath([staging_abs, dest_path]) != staging_abs:
+            raise PluginInstallError(f"unsafe path in ZIP: {info.filename}")
+        if info.is_dir():
+            os.makedirs(dest_path, exist_ok=True)
+            continue
+        os.makedirs(os.path.dirname(dest_path), exist_ok=True)
+        with archive.open(info, "r") as src, open(dest_path, "wb") as dst:
+            while True:
+                chunk = src.read(EXTRACT_CHUNK_BYTES)
+                if not chunk:
+                    break
+                total_written += len(chunk)
+                if total_written > MAX_UNPACKED_BYTES:
+                    raise PluginInstallError("ZIP unpacks to more than 4 GB")
+                dst.write(chunk)
+
+
 def _read_staged_manifest(plugin_dir, plugin_id):
     manifest_path = os.path.join(plugin_dir, "plugin.json")
     try:
@@ -95,11 +124,66 @@ def _remove_tree(path):
     shutil.rmtree(path, ignore_errors=True)
 
 
+def _remove_marker(path):
+    try:
+        if os.path.isdir(path) and not os.path.islink(path):
+            shutil.rmtree(path)
+        elif os.path.exists(path):
+            os.remove(path)
+    except OSError as error:
+        log.warning("Could not remove marker %s: %s", path, error)
+
+
+def _apply_pending_upgrade(plugins_root, pending_path, plugin_id):
+    target = os.path.join(plugins_root, plugin_id)
+    backup = None
+    token = uuid.uuid4().hex[:8]
+    if os.path.exists(target):
+        backup = os.path.join(plugins_root, f".backup-{plugin_id}-{token}")
+        try:
+            os.replace(target, backup)
+        except OSError as error:
+            log.warning("Could not apply staged upgrade for %s (target still locked): %s", plugin_id, error)
+            return
+    try:
+        os.replace(pending_path, target)
+    except OSError as error:
+        log.warning("Could not move staged upgrade %s into place: %s", plugin_id, error)
+        if backup:
+            try:
+                os.replace(backup, target)
+            except OSError as restore_error:
+                log.warning("Could not restore backup %s for %s: %s", backup, plugin_id, restore_error)
+        return
+    if backup:
+        _remove_tree(backup)
+    log.info("Applied staged upgrade for plugin %s", plugin_id)
+
+
+def _apply_pending_delete(plugins_root, marker_path, plugin_id):
+    target = os.path.join(plugins_root, plugin_id)
+    if os.path.exists(target):
+        try:
+            shutil.rmtree(target)
+        except OSError as error:
+            log.warning("Could not complete staged uninstall for %s: %s", plugin_id, error)
+            return
+    _remove_marker(marker_path)
+    log.info("Completed staged uninstall for plugin %s", plugin_id)
+
+
 def recover_interrupted_installs(plugins_root):
-    """Put back plugins whose update was interrupted between the two renames, and drop leftover work folders."""
+    """Recover interrupted installs and apply staged Windows upgrades/uninstalls before plugin load."""
     if not os.path.isdir(plugins_root):
         return
-    for entry in os.listdir(plugins_root):
+    try:
+        entries = sorted(os.listdir(plugins_root))
+    except OSError as error:
+        log.warning("Could not inspect external plugins folder %s: %s", plugins_root, error)
+        return
+
+    # 1. Clean leftover temp install dirs and restore interrupted backups first.
+    for entry in entries:
         path = os.path.join(plugins_root, entry)
         if entry.startswith(".install-"):
             _remove_tree(path)
@@ -109,7 +193,28 @@ def recover_interrupted_installs(plugins_root):
             if os.path.exists(target):
                 _remove_tree(path)
             else:
-                os.replace(path, target)
+                try:
+                    os.replace(path, target)
+                except OSError as error:
+                    log.warning("Could not restore backup %s to %s: %s", path, target, error)
+
+    # 2. Apply staged deletes, then staged upgrades.
+    for entry in entries:
+        path = os.path.join(plugins_root, entry)
+        if entry.startswith(".pending-delete-"):
+            plugin_id = entry[len(".pending-delete-"):]
+            if PLUGIN_ID_RE.fullmatch(plugin_id):
+                _apply_pending_delete(plugins_root, path, plugin_id)
+            else:
+                _remove_marker(path)
+    for entry in entries:
+        path = os.path.join(plugins_root, entry)
+        if entry.startswith(".pending-") and not entry.startswith(".pending-delete-"):
+            plugin_id = entry[len(".pending-"):]
+            if PLUGIN_ID_RE.fullmatch(plugin_id) and os.path.isdir(path):
+                _apply_pending_upgrade(plugins_root, path, plugin_id)
+            else:
+                _remove_marker(path)
 
 
 def install_plugin_archive(zip_path, plugins_root, bundled_root):
@@ -129,29 +234,49 @@ def install_plugin_archive(zip_path, plugins_root, bundled_root):
         staging = os.path.join(plugins_root, f".install-{plugin_id}-{token}")
         try:
             try:
-                archive.extractall(staging)
-            except OSError as error:
+                _extract_archive_checked(archive, staging)
+            except PluginInstallError:
+                raise
+            except (OSError, zipfile.BadZipFile, RuntimeError) as error:
                 raise PluginInstallError(f"could not unpack the ZIP: {error}") from error
             staged_plugin = os.path.join(staging, plugin_id)
             manifest = _read_staged_manifest(staged_plugin, plugin_id)
             _check_conflicts(manifest, installed)
-            _swap_into_place(staged_plugin, plugins_root, plugin_id, token)
+            staged_for_restart = _swap_into_place(staged_plugin, plugins_root, plugin_id, token)
+            if staged_for_restart:
+                manifest["_staged"] = True
         finally:
             _remove_tree(staging)
     return manifest
 
 
 def _swap_into_place(staged_plugin, plugins_root, plugin_id, token):
+    """Move staged plugin into place; stage as .pending-<id> if locked on Windows.
+
+    Returns True if the upgrade was staged for the next restart, False if swapped immediately.
+    """
     target = os.path.join(plugins_root, plugin_id)
+    pending_delete = os.path.join(plugins_root, f".pending-delete-{plugin_id}")
+    if os.path.exists(pending_delete):
+        _remove_marker(pending_delete)
+
     backup = None
     if os.path.exists(target):
         backup = os.path.join(plugins_root, f".backup-{plugin_id}-{token}")
         try:
             os.replace(target, backup)
         except OSError as error:
-            raise PluginInstallError(
-                f"the installed {plugin_id} is in use; stop its running jobs or restart Tools Hub, then try again"
-            ) from error
+            pending = os.path.join(plugins_root, f".pending-{plugin_id}")
+            if os.path.exists(pending):
+                _remove_tree(pending)
+            try:
+                os.replace(staged_plugin, pending)
+            except OSError as stage_error:
+                raise PluginInstallError(
+                    f"the installed {plugin_id} is in use and could not be staged for restart: {stage_error}"
+                ) from error
+            log.info("Plugin %s is in use; staged upgrade at %s for next restart", plugin_id, pending)
+            return True
     try:
         os.replace(staged_plugin, target)
     except OSError as error:
@@ -166,3 +291,46 @@ def _swap_into_place(staged_plugin, plugins_root, plugin_id, token):
         raise PluginInstallError(f"could not install {plugin_id}: {error}") from error
     if backup:
         _remove_tree(backup)
+    return False
+
+
+def uninstall_plugin(plugin_id, external_plugins, bundled_root=None):
+    """Uninstall an external plugin, falling back to .pending-delete-<id> if files are locked."""
+    if not isinstance(plugin_id, str) or not PLUGIN_ID_RE.fullmatch(plugin_id):
+        raise PluginInstallError("invalid plugin id")
+
+    with _install_lock:
+        if bundled_root and os.path.isdir(os.path.join(bundled_root, plugin_id)):
+            raise PluginInstallError(f"'{plugin_id}' is built into Tools Hub and cannot be uninstalled")
+
+        target = os.path.join(external_plugins, plugin_id)
+        pending = os.path.join(external_plugins, f".pending-{plugin_id}")
+        has_target = os.path.isdir(target)
+        has_pending = os.path.isdir(pending)
+        if not has_target and not has_pending:
+            raise PluginInstallError(f"Plugin '{plugin_id}' is not installed")
+
+        if has_pending:
+            _remove_tree(pending)
+
+        pending_delete = False
+        if has_target:
+            try:
+                shutil.rmtree(target)
+            except OSError as error:
+                marker = os.path.join(external_plugins, f".pending-delete-{plugin_id}")
+                os.makedirs(external_plugins, exist_ok=True)
+                try:
+                    with open(marker, "w", encoding="utf-8") as handle:
+                        handle.write(plugin_id)
+                except OSError as marker_error:
+                    raise PluginInstallError(f"could not uninstall {plugin_id}: {marker_error}") from error
+                log.info("Plugin %s is in use; scheduled uninstall for next restart (%s)", plugin_id, error)
+                pending_delete = True
+
+        return {
+            "id": plugin_id,
+            "removed": not pending_delete,
+            "pending_delete": pending_delete,
+            "restart_required": True,
+        }

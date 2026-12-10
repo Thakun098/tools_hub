@@ -37,6 +37,9 @@
     modelProgressBar: $("#model-progress span"),
     modelAction: $("#model-action"),
     outputFormat: $("#output-format"),
+    svgOptions: $("#svg-options"),
+    svgMode: $("#svg-mode"),
+    svgNote: $("#svg-note"),
     quality: $("#quality"),
     qualityValue: $("#quality-value"),
     transparentBackground: $("#transparent-background"),
@@ -208,6 +211,13 @@
 
   function updateConversionControls() {
     const format = elements.outputFormat.value.toUpperCase();
+    const isSvg = format === "SVG";
+    elements.svgOptions.hidden = !isSvg;
+    elements.quality.closest("label").hidden = isSvg;
+    elements.quality.disabled = isSvg;
+    elements.svgNote.textContent = elements.svgMode.value === "vector"
+      ? "เหมาะกับโลโก้และภาพวาด รายละเอียดและสีอาจเปลี่ยน ความโปร่งใสบางส่วนจะกลายเป็นสีทึบ เลือกสีพื้นหลังเพื่อผสมสีก่อนแปลง รองรับภาพไม่เกิน 4 ล้านพิกเซล"
+      : "เก็บภาพเดิมและความโปร่งใสไว้ในไฟล์ SVG เปิดได้โดยไม่ต้องมีไฟล์ต้นฉบับ แต่ยังเป็นภาพพิกเซลซึ่งอาจแตกเมื่อขยาย";
     const cannotAlpha = format === "JPEG" || format === "BMP";
     elements.transparentBackground.disabled = cannotAlpha;
     elements.alphaWarning.hidden = !cannotAlpha;
@@ -238,6 +248,7 @@
             format: elements.outputFormat.value,
             quality: Number(elements.quality.value),
             background: elements.colorBackground.checked ? elements.backgroundColor.value : "transparent",
+            ...(elements.outputFormat.value.toUpperCase() === "SVG" ? { svg_mode: elements.svgMode.value } : {}),
           };
       await api("/api/jobs", {
         method: "POST",
@@ -395,6 +406,7 @@
   });
 
   elements.outputFormat.addEventListener("change", updateConversionControls);
+  elements.svgMode.addEventListener("change", updateConversionControls);
   elements.quality.addEventListener("input", () => { elements.qualityValue.textContent = elements.quality.value; });
   [elements.transparentBackground, elements.colorBackground].forEach((radio) => radio.addEventListener("change", updateConversionControls));
   elements.startButton.addEventListener("click", startJobs);

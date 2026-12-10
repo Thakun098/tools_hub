@@ -18,7 +18,7 @@ PLUGIN_ID_RE =re.compile(r"^[a-z][a-z0-9_]*$")
 PACKAGE_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 MODULE_RE = re.compile(r"^(?:__init__|[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*)$")
 PLUGIN_ADAPTER_VERSION = "1.0.0"
-INSTALLER_WORK_PREFIXES = (".install-", ".backup-")
+INSTALLER_WORK_PREFIXES = (".install-", ".backup-", ".pending-")
 REQUIRED_FIELDS ={"id", "name", "version", "adapter_version", "url_prefix", "entry_point", "python_package"}
 
 
@@ -208,8 +208,15 @@ def load_plugin(app, plugin, hub_paths):
         plugin["_loaded"] = True
         plugin["_error"] = None
     except Exception:
+        plugin_dir = plugin["_dir"]
+        package_name = plugin.get("python_package", "")
         for name in set(sys.modules) - before_modules:
-            if name == adapter_name or name == plugin.get("python_package") or name.startswith(plugin.get("python_package", "") + "."):
+            if (
+                name == adapter_name
+                or name == package_name
+                or (package_name and name.startswith(package_name + "."))
+                or _origin_is_within(_canonical_module_origin(sys.modules.get(name)), plugin_dir)
+            ):
                 sys.modules.pop(name, None)
         raise
 

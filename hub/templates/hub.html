@@ -1,50 +1,324 @@
 <!doctype html>
-<html lang="en">
+<html lang="th" data-theme="dark" data-lang="th">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Tools Hub</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='hub/tokens.css') }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='hub/hub.css') }}">
+  <script src="{{ url_for('static', filename='hub/bridge.js') }}"></script>
 </head>
-<body data-theme="terminal">
-  <div class="app-shell">
-    <aside class="sidebar">
+<body>
+  <div class="shell" id="app-shell">
+    <div class="rail-backdrop" id="rail-backdrop" hidden></div>
+
+    <!-- ======================== LEFT RAIL ======================== -->
+    <aside class="rail" id="rail" aria-label="Tools Hub navigation">
       <div class="brand">
-        <div class="brand-mark" aria-hidden="true">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M5 8.5 9 5l4 3.5L9 12l-4-3.5Zm6 7L15 12l4 3.5-4 3.5-4-3.5Z"/><path d="m13 8.5 2-1.75L19 10l-4 3.5L13 12"/></svg>
+        <div class="brand-mark" aria-hidden="true">TH</div>
+        <div class="brand-copy">
+          <div class="brand-title">Tools Hub</div>
+          <div class="brand-sub" data-i18n="brand_sub">เวิร์กสเปซออฟไลน์บนเครื่อง</div>
         </div>
-        <div class="brand-copy"><div class="brand-name">Tools Hub</div><div class="brand-sub">handcrafted utility launcher</div></div>
       </div>
-      <div>
-        <div class="nav-label">Workspace</div>
-        <nav class="nav" aria-label="Primary navigation">
-          <button class="nav-button active" data-tab="overview"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><rect x="4" y="4" width="6" height="6" rx="1"/><rect x="14" y="4" width="6" height="6" rx="1"/><rect x="4" y="14" width="6" height="6" rx="1"/><rect x="14" y="14" width="6" height="6" rx="1"/></svg><span>Overview</span></button>
-          <button class="nav-button" data-tab="library"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M5 4h11a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3V4Z"/><path d="M8 20V7a3 3 0 0 1 3-3"/></svg><span>Library</span><span class="nav-count" id="nav-library-count"></span></button>
-          <button class="nav-button" data-tab="updates"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M20 12a8 8 0 1 1-2.34-5.66"/><path d="M20 4v6h-6"/><path d="M12 8v4l2.5 1.5"/></svg><span>Updates</span></button>
-        </nav>
-      </div>
-      <div>
-        <div class="nav-label">Manage</div>
-        <nav class="nav">
-          <button class="nav-button" data-tab="settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M12 15.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7Z"/><path d="m19.4 15 .1.1a2 2 0 0 1-2.8 2.8l-.1-.1a2 2 0 0 0-3.4 1.4V19a2 2 0 0 1-4 0v-.2a2 2 0 0 0-3.4-1.4l-.1.1A2 2 0 0 1 3 14.7l.1-.1A2 2 0 0 0 1.7 11H2a2 2 0 0 1 0-4h.2a2 2 0 0 0 1.4-3.4L3.5 3.5A2 2 0 0 1 6.3.7l.1.1A2 2 0 0 0 9.8-.6V-.8a2 2 0 0 1 4 0v.2a2 2 0 0 0 3.4 1.4l.1-.1A2 2 0 0 1 20.1 3.5l-.1.1a2 2 0 0 0 1.4 3.4h.2a2 2 0 0 1 0 4h-.2a2 2 0 0 0-1.4 3.4Z" transform="translate(0 4) scale(.85)"/></svg><span>Settings</span></button>
-        </nav>
+
+      <nav class="rail-section" aria-label="Hub views">
+        <div class="rail-label" data-i18n="sec_hub">ฮับหลัก</div>
+        <button class="nav-btn active" type="button" data-view="hub-overview" data-i18n-title="nav_overview">
+          <span class="nav-indicator" aria-hidden="true"></span>
+          <span class="nav-glyph" aria-hidden="true">⌂</span>
+          <span class="nav-btn-label" data-i18n="nav_overview">ภาพรวม</span>
+        </button>
+        <button class="nav-btn" type="button" data-view="hub-updates" data-i18n-title="nav_updates">
+          <span class="nav-indicator" aria-hidden="true"></span>
+          <span class="nav-glyph" aria-hidden="true">⇣</span>
+          <span class="nav-btn-label" data-i18n="nav_updates">ปลั๊กอิน &amp; อัปเดต</span>
+          <span class="nav-pill" id="nav-plugins-count">0</span>
+        </button>
+        <button class="nav-btn" type="button" data-view="hub-settings" data-i18n-title="nav_settings">
+          <span class="nav-indicator" aria-hidden="true"></span>
+          <span class="nav-glyph" aria-hidden="true">⚙</span>
+          <span class="nav-btn-label" data-i18n="nav_settings">ตั้งค่า &amp; พื้นที่เก็บ</span>
+        </button>
+      </nav>
+
+      <nav class="rail-section rail-tools-section" aria-label="Open tools">
+        <div class="rail-label" data-i18n="sec_tools">เครื่องมือ (Keep-Alive)</div>
+        <div class="rail-tools-list" id="rail-tools-list"></div>
+      </nav>
+
+      <div class="rail-footer">
+        <div class="server-status">
+          <span class="server-status-left">
+            <span class="status-dot" id="rail-status-dot" aria-hidden="true"></span>
+            <span id="rail-server-label">Online</span>
+          </span>
+          <span class="nav-pill busy" id="rail-restart-badge" hidden data-i18n="badge_restart_short">รีสตาร์ต</span>
+        </div>
+        <div class="rail-footer-actions">
+          <button class="btn btn-ghost btn-sm" id="btn-rail-restart" type="button" data-i18n="btn_restart">รีสตาร์ต</button>
+          <button class="btn btn-danger-soft btn-sm" id="btn-rail-quit" type="button" data-i18n="btn_quit">ปิด Hub</button>
+        </div>
       </div>
     </aside>
 
-    <main class="main">
-      <div class="topbar"><div class="crumb">Workspace / <span id="crumb-label">Overview</span></div><div class="top-actions"><button class="icon-button" id="theme-cycle" aria-label="Cycle design"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M12 3v2M12 19v2M5.64 5.64l1.42 1.42M16.94 16.94l1.42 1.42M3 12h2M19 12h2M5.64 18.36l1.42-1.42M16.94 7.06l1.42-1.42"/><circle cx="12" cy="12" r="4"/></svg></button><button class="user-button"><span class="avatar">HC</span><span>Handcrafft</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" width="13"><path d="m7 10 5 5 5-5"/></svg></button></div></div>
+    <!-- ======================== MAIN WORKSPACE ======================== -->
+    <div class="workspace">
+      <header class="topbar">
+        <div class="topbar-left">
+          <button class="btn btn-ghost btn-sm mobile-menu-btn" id="btn-mobile-menu" type="button" aria-label="Toggle navigation" aria-expanded="false">☰</button>
+          <span class="crumb">Tools Hub / <strong id="topbar-crumb" data-i18n="nav_overview">ภาพรวม</strong></span>
+          <div class="topbar-plugin-actions" id="topbar-plugin-actions" hidden>
+            <a class="btn btn-ghost btn-sm" id="topbar-open-new-tab" href="#" target="_blank" rel="noopener noreferrer" data-i18n="btn_new_tab">เปิดแท็บใหม่ ↗</a>
+            <button class="btn btn-ghost btn-sm" id="topbar-reload-plugin" type="button" data-i18n="btn_reload_tool">โหลดใหม่ ↻</button>
+          </div>
+        </div>
+        <div class="topbar-right">
+          <button class="btn btn-warn-soft btn-sm" id="topbar-restart-pill" type="button" hidden data-i18n="banner_restart_pill">
+            ⚠ ต้องรีสตาร์ต Hub
+          </button>
+          <div class="segmented" role="group" aria-label="Language">
+            <button type="button" data-set-lang="th">ไทย</button>
+            <button type="button" data-set-lang="en">EN</button>
+          </div>
+          <div class="segmented" role="group" aria-label="Theme">
+            <button type="button" data-set-theme="dark">☾ Dark</button>
+            <button type="button" data-set-theme="light">☀ Light</button>
+          </div>
+        </div>
+      </header>
 
-      <section class="hero"><div class="hero-copy"><h1>One home for<br /><span style="color:var(--accent)">useful tools.</span></h1><p>Discover, install and keep your handcrafted programs in sync — like a game launcher, built for the tools you actually use.</p></div><div class="hero-side"><div class="theme-selector" aria-label="Design directions"><button class="theme-button active" data-theme-choice="terminal">01 / Terminal · Dark</button><button class="theme-button" data-theme-choice="editorial">02 / Editorial · Light</button></div><div class="theme-note" id="theme-note">Focused, compact, keyboard-friendly</div></div></section>
+      <main class="view-host" id="view-host">
+        <!-- ==================== VIEW 1: OVERVIEW ==================== -->
+        <section class="view-pane" id="view-hub-overview" aria-labelledby="overview-heading">
+          <div class="hub-container">
+            <div class="hub-hero">
+              <div>
+                <h1 id="overview-heading" data-i18n="hub_title">เครื่องมือทั้งหมดของคุณ</h1>
+                <p data-i18n="hub_desc">เปิดใช้งานหลายเครื่องมือพร้อมกันได้โดยไม่เสียสถานะงานเดิม — แถบงานเบื้องหลังด้านล่างจะติดตามทุกงานให้ตลอดเวลา</p>
+              </div>
+              <input
+                class="search-input"
+                id="hub-search"
+                type="search"
+                data-i18n-placeholder="search_placeholder"
+                placeholder="ค้นหาชื่อ, คำอธิบาย, แท็ก..."
+                aria-label="Search tools"
+              />
+            </div>
 
-      <div class="content-grid">
-        <section class="panel" id="tool-panel"><div class="panel-head"><div><div class="panel-title" id="panel-title">Your toolkit</div><div class="panel-meta" id="panel-meta">Loading…</div></div><input class="search" id="search" type="search" placeholder="Search tools" aria-label="Search tools" /></div><div class="tool-list" id="tool-list">
-        </div><div class="empty" id="empty-state">No tools match your search.</div></section>
+            <div class="restart-banner" id="overview-restart-banner" hidden>
+              <div class="restart-banner-copy">
+                <span class="restart-banner-icon" aria-hidden="true">↻</span>
+                <div>
+                  <strong data-i18n="restart_req_title">ต้องรีสตาร์ต Tools Hub เพื่อใช้การเปลี่ยนแปลงปลั๊กอิน</strong>
+                  <span id="overview-restart-sub" data-i18n="restart_req_sub">มีการติดตั้ง อัปเดต หรือถอนการติดตั้งปลั๊กอินรออยู่</span>
+                </div>
+              </div>
+              <div class="restart-banner-actions">
+                <button class="btn btn-accent btn-sm" id="btn-overview-restart" type="button" data-i18n="btn_restart_now">รีสตาร์ตตอนนี้</button>
+              </div>
+            </div>
 
-        <aside class="side-stack"><section class="panel release"><h2>Install a plugin</h2><p>Choose a plugin ZIP (toolshub-plugin-…zip). Tools Hub checks it, installs it, and loads it the next time you open Tools Hub.</p><form id="install-form" class="install-form"><input id="install-file" type="file" accept=".zip,application/zip" aria-label="Plugin ZIP file" /><button class="button" id="install-submit" type="submit">Install</button></form><p class="install-status" id="install-status" role="status" aria-live="polite"></p><button class="button ghost" id="restart-hub" type="button" hidden>Restart now</button></section></aside>
+            <div class="card">
+              <div class="card-head">
+                <span class="card-title" data-i18n="installed_tools">เครื่องมือที่ติดตั้งแล้ว</span>
+                <span class="card-meta" id="overview-meta">Loading…</span>
+              </div>
+              <div class="tool-grid" id="hub-tool-grid"></div>
+
+              <div class="empty-state" id="empty-no-plugins" hidden>
+                <div class="empty-icon" aria-hidden="true">📦</div>
+                <h2 data-i18n="empty_install_title">ยังไม่ได้ติดตั้งปลั๊กอิน</h2>
+                <p data-i18n="empty_install_desc">เพิ่มเครื่องมือแรกของคุณได้ทันทีด้วยการอัปโหลดไฟล์ปลั๊กอิน .zip ในหน้าปลั๊กอิน &amp; อัปเดต</p>
+                <button class="btn btn-accent" id="btn-empty-go-install" type="button" data-i18n="empty_install_cta">ไปหน้าติดตั้งปลั๊กอิน →</button>
+              </div>
+
+              <div class="empty-state" id="empty-no-match" hidden>
+                <div class="empty-icon" aria-hidden="true">🔍</div>
+                <h2 data-i18n="empty_search_title">ไม่พบเครื่องมือที่ตรงกับการค้นหา</h2>
+                <p data-i18n="empty_search_desc">ลองใช้คำค้นอื่น หรือล้างช่องค้นหาเพื่อดูเครื่องมือทั้งหมด</p>
+                <button class="btn btn-ghost" id="btn-clear-search" type="button" data-i18n="btn_clear_search">ล้างการค้นหา</button>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ==================== VIEW 2: PLUGINS & UPDATES ==================== -->
+        <section class="view-pane" id="view-hub-updates" hidden aria-labelledby="updates-heading">
+          <div class="hub-container">
+            <div class="hub-hero">
+              <div>
+                <h1 id="updates-heading" data-i18n="upd_title">ติดตั้ง &amp; อัปเดตปลั๊กอิน</h1>
+                <p data-i18n="upd_desc">อัปเกรดปลั๊กอินบน Windows ได้อย่างปลอดภัยด้วยระบบ Staged Install (.pending) แม้ไฟล์ DLL จะถูกใช้งานอยู่</p>
+              </div>
+            </div>
+
+            <div class="restart-banner" id="restart-banner" hidden>
+              <div class="restart-banner-copy">
+                <span class="restart-banner-icon" aria-hidden="true">↻</span>
+                <div>
+                  <strong data-i18n="restart_req_title">ต้องรีสตาร์ต Tools Hub เพื่อใช้การเปลี่ยนแปลงปลั๊กอิน</strong>
+                  <span id="restart-banner-hint" data-i18n="restart_req_sub">มีการติดตั้ง อัปเดต หรือถอนการติดตั้งปลั๊กอินรออยู่</span>
+                </div>
+              </div>
+              <div class="restart-banner-actions">
+                <button class="btn btn-accent btn-sm" id="btn-banner-restart" type="button" data-i18n="btn_restart_now">รีสตาร์ตตอนนี้</button>
+              </div>
+            </div>
+
+            <div class="card">
+              <div class="card-head">
+                <span class="card-title" data-i18n="install_card_title">ติดตั้งจากไฟล์ .ZIP</span>
+                <span class="tag ok" data-i18n="install_card_tag">สูงสุด 2 GB • Staged Windows Swap</span>
+              </div>
+              <div class="card-body stack-md">
+                <p class="muted-copy" data-i18n="install_card_desc">
+                  เลือกไฟล์ปลั๊กอิน (toolshub-plugin-….zip) ระบบจะอัปโหลด ตรวจสอบ manifest และติดตั้งอย่างปลอดภัย
+                </p>
+                <form class="install-form" id="install-form">
+                  <input class="file-input" id="install-file" type="file" accept=".zip,application/zip" aria-label="Plugin ZIP file" />
+                  <button class="btn btn-accent" id="install-submit" type="submit" data-i18n="btn_install_zip">ติดตั้งปลั๊กอิน</button>
+                </form>
+
+                <div class="upload-progress" id="install-progress-wrap" hidden>
+                  <div class="upload-progress-head">
+                    <span id="install-progress-label">Uploading…</span>
+                    <strong id="install-progress-pct">0%</strong>
+                  </div>
+                  <div class="progress-track">
+                    <div class="progress-fill" id="install-progress-fill" style="width: 0%"></div>
+                  </div>
+                </div>
+
+                <p class="status-line" id="install-status" role="status" aria-live="polite"></p>
+              </div>
+            </div>
+
+            <div class="card">
+              <div class="card-head">
+                <span class="card-title" data-i18n="manage_plugins_title">ปลั๊กอินที่ติดตั้งไว้</span>
+                <span class="card-meta" id="manage-plugins-count">0 plugins</span>
+              </div>
+              <div class="card-body stack-sm" id="manage-plugins-list"></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ==================== VIEW 3: SETTINGS & STORAGE ==================== -->
+        <section class="view-pane" id="view-hub-settings" hidden aria-labelledby="settings-heading">
+          <div class="hub-container">
+            <div class="hub-hero">
+              <div>
+                <h1 id="settings-heading" data-i18n="set_title">ตั้งค่า &amp; พื้นที่จัดเก็บ</h1>
+                <p data-i18n="set_desc">จัดการพื้นที่โมเดล ไฟล์ชั่วคราว ดู Log และควบคุมการทำงานของ Tools Hub</p>
+              </div>
+            </div>
+
+            <div class="card">
+              <div class="card-head">
+                <div class="card-head-title-group">
+                  <span class="card-title" data-i18n="storage_card_title">พื้นที่จัดเก็บแยกตามปลั๊กอิน</span>
+                  <span class="tag" id="storage-total-badge">—</span>
+                </div>
+                <div class="card-head-actions">
+                  <button class="btn btn-ghost btn-sm" id="btn-refresh-storage" type="button" data-i18n="btn_refresh">รีเฟรช</button>
+                  <button class="btn btn-danger-soft btn-sm" id="btn-prune-storage" type="button" data-i18n="btn_prune_outputs">ล้างไฟล์เอาต์พุตเก่า (&gt;24 ชม.)</button>
+                </div>
+              </div>
+              <div class="card-body stack-md">
+                <div class="storage-summary-meta" id="storage-meta"></div>
+                <p class="status-line" id="storage-cleanup-status" role="status" aria-live="polite"></p>
+                <div class="stack-sm" id="storage-plugin-list"></div>
+              </div>
+            </div>
+
+            <div class="card">
+              <div class="card-head">
+                <span class="card-title" data-i18n="lifecycle_card_title">การควบคุมเซิร์ฟเวอร์ Tools Hub</span>
+                <span class="tag ok" id="lifecycle-instance-tag">—</span>
+              </div>
+              <div class="card-body stack-md">
+                <div class="storage-row">
+                  <div>
+                    <strong data-i18n="lifecycle_row_title">รีสตาร์ตหรือปิดการทำงานของเซิร์ฟเวอร์</strong>
+                    <small id="lifecycle-note" data-i18n="lifecycle_note_loading">กำลังตรวจสอบสถานะเซิร์ฟเวอร์…</small>
+                  </div>
+                  <div class="row-actions">
+                    <button class="btn btn-ghost btn-sm" id="btn-settings-restart" type="button" data-i18n="btn_restart">รีสตาร์ต</button>
+                    <button class="btn btn-danger-soft btn-sm" id="btn-settings-quit" type="button" data-i18n="btn_quit">ปิด Hub</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div class="card">
+              <div class="card-head">
+                <span class="card-title" data-i18n="logs_card_title">บันทึกการทำงาน (Hub Logs)</span>
+                <div class="card-head-actions">
+                  <select class="select-sm" id="log-file-select" aria-label="Log file">
+                    <option value="hub.log">hub.log</option>
+                    <option value="hub_startup.log">hub_startup.log</option>
+                  </select>
+                  <button class="btn btn-ghost btn-sm" id="btn-refresh-logs" type="button" data-i18n="btn_refresh">รีเฟรช</button>
+                  <button class="btn btn-ghost btn-sm" id="btn-copy-logs" type="button" data-i18n="btn_copy">คัดลอก</button>
+                </div>
+              </div>
+              <div class="card-body">
+                <pre class="log-viewer" id="log-viewer">Loading logs…</pre>
+              </div>
+            </div>
+
+          </div>
+        </section>
+      </main>
+    </div>
+
+    <!-- ======================== GLOBAL BACKGROUND TASK BAR ======================== -->
+    <div class="task-bar" id="global-task-bar" hidden aria-live="polite">
+      <div class="task-bar-info">
+        <span class="tool-badge-icon" id="gtb-icon">HUB</span>
+        <div class="task-bar-meta">
+          <div class="task-bar-title">
+            <span id="gtb-title">Task</span>
+            <span class="nav-pill" id="gtb-more-badge" hidden>+1</span>
+          </div>
+          <div class="task-bar-sub" id="gtb-sub"></div>
+        </div>
       </div>
-    </main>
+      <div class="task-bar-progress">
+        <div class="task-bar-pct">
+          <span id="gtb-stage">Running</span>
+          <strong id="gtb-pct">0%</strong>
+        </div>
+        <div class="progress-track">
+          <div class="progress-fill" id="gtb-fill" style="width: 0%"></div>
+        </div>
+      </div>
+      <div class="task-bar-actions">
+        <button class="btn btn-ghost btn-sm" id="gtb-open" type="button" data-i18n="btn_open_task">เปิดดู</button>
+        <button class="btn btn-danger-soft btn-sm" id="gtb-cancel" type="button" data-i18n="btn_cancel">ยกเลิก</button>
+      </div>
+    </div>
   </div>
-  <div class="toast" id="toast"><span class="toast-dot"></span><span id="toast-message">Done</span></div>
+
+  <!-- ======================== NON-BLOCKING CONFIRM MODAL ======================== -->
+  <div class="modal-backdrop" id="confirm-modal" hidden>
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title" aria-describedby="modal-body">
+      <h3 id="modal-title">Confirm</h3>
+      <p id="modal-body"></p>
+      <div class="modal-actions">
+        <button class="btn btn-ghost" id="modal-cancel" type="button">Cancel</button>
+        <button class="btn btn-accent" id="modal-confirm" type="button">Confirm</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ======================== TOAST ======================== -->
+  <div class="toast" id="toast" role="status" aria-live="polite">
+    <span class="toast-dot" id="toast-dot" aria-hidden="true"></span>
+    <span id="toast-message"></span>
+  </div>
 
   <script src="{{ url_for('static', filename='hub/hub.js') }}"></script>
 </body>

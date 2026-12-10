@@ -4,8 +4,8 @@ import re
 
 
 ALLOWED_EXTENSIONS = {".png", ".jpg", ".jpeg", ".webp", ".bmp", ".tif", ".tiff"}
-OUTPUT_FORMATS = {"PNG", "JPEG", "WEBP", "BMP", "TIFF"}
-ALPHA_FORMATS = {"PNG", "WEBP", "TIFF"}
+OUTPUT_FORMATS = {"PNG", "JPEG", "WEBP", "BMP", "TIFF", "SVG"}
+ALPHA_FORMATS = {"PNG", "WEBP", "TIFF", "SVG"}
 OPERATIONS = {"convert", "remove_background"}
 HEX_COLOR_RE = re.compile(r"^#[0-9a-fA-F]{6}$")
 
@@ -40,11 +40,17 @@ def validate_conversion_settings(settings):
         not isinstance(background, str) or not HEX_COLOR_RE.fullmatch(background)
     ):
         raise ValidationError("สีพื้นหลังไม่ถูกต้อง")
-    return {
+    validated = {
         "format": output_format,
         "quality": quality,
         "background": background,
     }
+    if output_format == "SVG":
+        svg_mode = settings.get("svg_mode", "embedded")
+        if svg_mode not in ("embedded", "vector"):
+            raise ValidationError("โหมด SVG ไม่รองรับ")
+        validated["svg_mode"] = svg_mode
+    return validated
 
 
 def output_extension(operation, settings):
@@ -56,4 +62,5 @@ def output_extension(operation, settings):
         "WEBP": ".webp",
         "BMP": ".bmp",
         "TIFF": ".tiff",
+        "SVG": ".svg",
     }[settings["format"]]

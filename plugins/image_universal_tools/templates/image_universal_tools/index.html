@@ -75,8 +75,19 @@
               <option>WebP</option>
               <option>BMP</option>
               <option>TIFF</option>
+              <option>SVG</option>
             </select>
           </label>
+          <div id="svg-options" hidden>
+            <label class="field">
+              <span>รูปแบบ SVG</span>
+              <select id="svg-mode" aria-describedby="svg-note">
+                <option value="embedded">ฝังภาพเดิม (ค่าเริ่มต้น)</option>
+                <option value="vector">แปลงเป็นเส้นเวกเตอร์</option>
+              </select>
+            </label>
+            <p id="svg-note" class="privacy-note" role="status"></p>
+          </div>
           <label class="field">
             <span>Quality <output id="quality-value">90</output></span>
             <input id="quality" type="range" min="1" max="100" value="90">
