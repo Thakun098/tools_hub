@@ -1,0 +1,14 @@
+Paxa PoopeyASR by Paxa Labs
+https://huggingface.co/paxalabs/paxa-poopeyasr-50m
+
+This software integrates optional support for Paxa PoopeyASR-50M, developed by Paxa Labs.
+
+Licensing:
+- Model weights (model.int8.safetensors, config.json): Creative Commons Attribution-ShareAlike 4.0 International (CC BY-SA 4.0). Full license text: licenses/paxa-poopeyasr-CC-BY-SA-4.0.txt.
+- Inference code (paxa-poopeyasr): Apache License, Version 2.0. Full license text: licenses/paxa-poopeyasr-Apache-2.0.txt.
+
+Distribution notes:
+- FreeSRT does not bundle the Paxa ASR runtime or model weights in the base portable ZIP. Both are optional user-initiated downloads.
+- FreeSRT distributes the upstream int8 model weights unmodified in the optional paxa-poopeyasr-50m-int8 bundle.
+- FreeSRT invokes the Paxa ASR sidecar (freesrt-paxa.exe) as a separate child process.
+- Anyone sharing or distributing derivative weights must keep the attribution "Paxa PoopeyASR by Paxa Labs" with a link to https://huggingface.co/paxalabs/paxa-poopeyasr-50m, state what changes were made, and distribute the derivative weights under CC BY-SA 4.0.

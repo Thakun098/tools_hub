@@ -2,7 +2,7 @@ import { $, escapeHtml } from './dom.js';
 import { appState } from './state.js';
 import { getLang } from './i18n.js';
 import { toast } from './modal.js';
-import { computePillState, normalizeEngine } from './engine_logic.js';
+import { computePillState, gpuAutoDownloadTarget, normalizeEngine } from './engine_logic.js';
 
 let gpuPollTimer = null;
 let gpuPollActiveBackend = null;
@@ -226,10 +226,16 @@ export async function loadComputeBackends() {
       }
     }
 
-    // Resume polling download-status if a download was already active
+    // Resume polling download-status if a download was already active; otherwise auto-install
+    // the recommended Whisper GPU runtime when enabled in preferences and Whisper is active.
     const active = activeDownloadingBackend(data);
     if (active) {
       startGpuDownloadPolling(active.id);
+    } else if (normalizeEngine(appState.engine) !== 'paxa') {
+      const autoBackend = gpuAutoDownloadTarget(data, appState.preferences);
+      if (autoBackend) {
+        downloadGpuRuntime(autoBackend);
+      }
     }
 
     updateComputeControls();
@@ -318,6 +324,8 @@ export async function cancelGpuRuntime(backend) {
   if (!backend) return;
   try {
     await fetch(`/api/compute/backends/${encodeURIComponent(backend)}/cancel`, { method: 'POST' });
+    appState.preferences.gpu_auto_download = false;
+    schedulePrefsCb();
     const info = getBackendInfo(appState.computeBackends, backend);
     if (info) info.download_status = 'cancelling';
     renderGpuBanner();
@@ -374,6 +382,7 @@ export function bindComputeEvents() {
   });
   $('btn-keep-cpu')?.addEventListener('click', () => {
     appState.gpuDismissed = true;
+    appState.preferences.gpu_auto_download = false;
     $('compute-mode').value = 'cpu';
     updateComputeControls();
     schedulePrefsCb();

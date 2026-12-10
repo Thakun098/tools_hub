@@ -1,14 +1,17 @@
 # Free SRT
 
-Free SRT เป็นเว็บแอปขนาดเล็กที่ทำงานในเครื่องสำหรับแปลงไฟล์เสียงหรือวิดีโอเป็นคำบรรยาย `.srt` โดยใช้ FFmpeg แปลงเสียงและใช้ [whisper.cpp](https://github.com/ggml-org/whisper.cpp) ถอดเสียง
+Free SRT เป็นเว็บแอปขนาดเล็กที่ทำงานในเครื่องสำหรับแปลงไฟล์เสียงหรือวิดีโอเป็นคำบรรยาย `.srt` โดยใช้ FFmpeg แปลงเสียงและรองรับเอนจินถอดเสียง 2 ตัว ได้แก่ [whisper.cpp](https://github.com/ggml-org/whisper.cpp) (`Whisper`) และ [Paxa PoopeyASR](https://huggingface.co/paxalabs/paxa-poopeyasr-50m) (`Paxa ASR`) สำหรับงานภาษาไทยผสมอังกฤษบน CPU
 
 โปรเจกต์ออกแบบสำหรับผู้ใช้กลุ่มเล็กและกำลังเตรียมไปสู่ Portable Windows `.exe` ในอนาคต ปัจจุบันยังรันด้วย Python เพื่อให้พัฒนาและทดสอบได้สะดวก
 
 ## ความสามารถปัจจุบัน
 
 - รับไฟล์เสียงและวิดีโอที่ FFmpeg สามารถอ่านได้ เช่น MP3, WAV, FLAC, M4A, MP4, MOV และ MKV
-- แปลง audio stream เป็น WAV 16 kHz mono ก่อนส่งให้ whisper.cpp
-- เลือกภาษา โมเดล และจำนวน CPU threads
+- แปลง audio stream เป็น WAV 16 kHz mono ก่อนส่งให้เอนจินที่เลือก (`whisper.cpp` หรือ `freesrt-paxa.exe`)
+- สลับเอนจินได้จากแถบเลือกเอนจิน (`Whisper` สำหรับหลายภาษา CPU/GPU หรือ `Paxa ASR` สำหรับภาษาไทย-อังกฤษบน CPU ที่เร็วและเบาเครื่อง) พร้อมจำเอนจินล่าสุดใน `data/preferences.json`
+- รองรับ `Paxa ASR` (`Paxa PoopeyASR-50M (int8)` ขนาด ~57 MB) ผ่านการดาวน์โหลด runtime และโมเดลเสริมแบบคลิกเดียวที่ตรวจสอบ SHA-256 จาก `Thakun098/freesrt-runtimes` โดยไม่ต้องมีบัญชีหรือ token ของ Hugging Face และไม่รวมเข้าใน Portable ZIP หลัก
+- จัดเว้นวรรคระหว่างตัวอักษรไทยกับภาษาอังกฤษ/ตัวเลขให้อัตโนมัติสำหรับผลลัพธ์จาก `Paxa ASR` โดยไม่แก้คำพูดหรือเปลี่ยนตัวพิมพ์เล็ก/ใหญ่ และส่งคำในสมุดคำศัพท์ผ่านไฟล์ UTF-8 (`--boost-file`)
+- เลือกภาษา โมเดล และจำนวน CPU threads (สำหรับ `Paxa ASR` จะใช้โหมดภาษาไทย-อังกฤษอัตโนมัติบน CPU)
 - เลือกโหมด CPU เท่านั้น หรือเร่งความเร็วด้วย GPU พร้อมเลือกอัตโนมัติ, NVIDIA CUDA หรือ Vulkan
 - Portable ZIP หลักรวมทั้ง CPU, NVIDIA CUDA 11.8 และ Vulkan runtime พร้อมใช้ โดย CPU จะ fallback ให้อัตโนมัติเมื่อ GPU หรือ driver ใช้ไม่ได้
 - ดาวน์โหลดและยกเลิกการดาวน์โหลดโมเดลได้
@@ -83,8 +86,11 @@ Extract `toolshub-plugin-free_srt-<version>.zip` into the portable Tools Hub `pl
 
 `app.py` เป็น standalone entry point ที่ยัง export `app` และ `create_app(config)` สำหรับ launcher เดิม ส่วน Hub สร้าง `Runtime` ผ่าน factory เดียวกันภายใต้ namespace `toolshub_free_srt` ทั้งสองทางสร้าง Runtime ปกติหนึ่งตัวต่อแอป โดยเก็บ paths, binaries และสถานะไว้ใน instance นั้น ไม่โหลด app module ซ้ำ ส่วน implementation แบ่งตามหน้าที่ดังนี้:
 
-- `freesrt/workers.py` — model download, FFmpeg conversion, whisper.cpp transcription และ video rendering
-- `freesrt/routes/transcription.py` — model, local-file selection, transcription และ diagnostics endpoints
+- `freesrt/workers.py` — model download, FFmpeg conversion, `whisper.cpp` และ `freesrt-paxa.exe` transcription และ video rendering
+- `freesrt/engines.py` — ทะเบียนเอนจิน (`whisper`, `paxa`), ข้อมูล attribution และตัวค้นหา sidecar runtime
+- `freesrt/installers.py` — ตัวดาวน์โหลดแบบยกเลิกได้พร้อมตรวจ SHA-256 สำหรับโมเดล GGML, โมเดล archive (`paxa-poopeyasr-50m-int8`), GPU runtime และ Paxa CPU runtime
+- `freesrt/routes/transcription.py` — engine runtime (`/api/engines`, `/api/engines/<engine>/download`, `/api/engines/<engine>/cancel`, `/api/engines/download-status`), model, local-file selection, transcription และ diagnostics endpoints
+- `paxa_sidecar/freesrt_paxa.py` — CLI sidecar สำหรับ `paxa-poopeyasr` พร้อม `--boost-file`, `PROGRESS 0..100` และเขียน `.srt` แบบ atomic; สร้างชุดแจกจ่ายด้วย `build_paxa_runtime.ps1` และ `build_paxa_model_bundle.ps1`
 - `freesrt/routes/video.py` — video preview/render/status/cancel/download endpoints
 - `freesrt/routes/editor.py` — preferences, recovery backup, glossary และ subtitle editing endpoints
 - `freesrt/subtitles.py` — parse/normalize/serialize และ atomic SRT writes
@@ -140,7 +146,7 @@ Quality checks เป็นคำเตือนเพื่อช่วยต�
 สมุดคำศัพท์เก็บใน `data/glossary.json` และใช้งานสองแบบ:
 
 1. กด “ใช้กับคำบรรยายนี้” เพื่อ Find/Replace คำที่ระบบฟังผิดใน Editor โดยมี confirmation ก่อนแก้
-2. นำรายการ “คำที่ถูกต้อง” ส่งให้ whisper.cpp ผ่าน `--prompt` เพื่อช่วยให้ระบบรู้จักคำเหล่านั้นในงานถัดไป
+2. นำรายการ “คำที่ถูกต้อง” ส่งให้ `whisper.cpp` ผ่าน `--prompt` หรือส่งให้ `Paxa ASR` ผ่านไฟล์ชั่วคราว UTF-8 (`--boost-file`) เพื่อช่วยให้ระบบรู้จักคำเหล่านั้นในงานถัดไป
 
 ตัวอย่าง:
 
@@ -156,12 +162,13 @@ Quality checks เป็นคำเตือนเพื่อช่วยต�
 
 ```powershell
 .\venv\Scripts\python.exe -m unittest scratch.test_app_unit -v
+$env:PYTHONPATH = "..\.."; .\venv\Scripts\python.exe -m pytest tests scratch --ignore=scratch/portable_smoke_test.py --ignore=scratch/test_app.py -q
 ```
 
 ตรวจ syntax:
 
 ```powershell
-.\venv\Scripts\python.exe -m py_compile app.py download_whisper.py
+.\venv\Scripts\python.exe -m py_compile app.py download_whisper.py paxa_sidecar\freesrt_paxa.py
 ```
 
 ไฟล์ `scratch/test_app.py` เป็น integration test แบบเดิม ซึ่งต้องเปิด server และมี dependency จริงก่อน จึงอาจดาวน์โหลดโมเดลและใช้เวลานาน

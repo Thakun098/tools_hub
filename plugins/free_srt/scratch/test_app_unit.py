@@ -487,10 +487,10 @@ class AppTestCase(unittest.TestCase):
         self.assertEqual(self.runtime.jobs.transcriptions[task_id]["status"], "failed")
 
     def test_glossary_renderer_uses_dom_value_properties_not_html_interpolation(self):
-        source = Path(SOURCE_DIR, "static", "app.js").read_text(encoding="utf-8")
+        source = Path(SOURCE_DIR, "static", "js", "glossary.js").read_text(encoding="utf-8")
         renderer = source.split("function renderGlossary()", 1)[1].split("function openGlossary()", 1)[0]
         self.assertNotIn("innerHTML", renderer)
-        self.assertIn(".value=String(", renderer)
+        self.assertRegex(renderer, r"\.value\s*=\s*String\(")
         self.assertIn("document.createElement('input')", renderer)
 
     def test_portable_build_uses_shared_runtime_binary_policy(self):

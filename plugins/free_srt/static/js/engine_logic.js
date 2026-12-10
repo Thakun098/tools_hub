@@ -96,3 +96,14 @@ export function modelAttribution(model) {
     url: model.source_url || '',
   };
 }
+
+export function gpuAutoDownloadTarget(data, preferences = {}) {
+  if (!data || preferences.gpu_auto_download === false) return null;
+  const backend = data.recommended_backend;
+  const info = (data.backends || []).find(item => item.id === backend);
+  const vendors = new Set((data.hardware && data.hardware.vendors) || []);
+  if (!info || info.installed || !info.download_available) return null;
+  if (!(info.vendors || []).some(vendor => vendors.has(vendor))) return null;
+  const status = info.download_status || 'not_downloaded';
+  return ['not_downloaded', 'failed', 'cancelled'].includes(status) ? backend : null;
+}
