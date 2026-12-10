@@ -54,4 +54,5 @@ def redact_public_value(value, job):
 
 
 def append_public_log(job, value):
-    job.setdefault("logs", []).append(redact_diagnostic(value, job))
+    from .jobs import append_log
+    append_log(job, value, public=True)

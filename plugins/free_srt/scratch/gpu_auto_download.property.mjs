@@ -1,14 +1,5 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import vm from 'node:vm';
-
-const source = readFileSync(new URL('../static/app.js', import.meta.url), 'utf8');
-const start = source.indexOf('function gpuAutoDownloadTarget(');
-const end = source.indexOf('\nasync function setGpuAutoDownload(');
-assert.ok(start >= 0 && end > start, 'gpuAutoDownloadTarget found in app.js');
-const context = {};
-vm.runInNewContext(`${source.slice(start, end)}\nthis.target = gpuAutoDownloadTarget;`, context);
-const target = context.target;
+import { gpuAutoDownloadTarget as target } from '../static/js/engine_logic.js';
 
 let seed = Number(process.env.SEED || 20261201);
 const random = () => ((seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648);

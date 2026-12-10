@@ -27,6 +27,16 @@ class ReservationTest(unittest.TestCase):
         complete_transcription(self.jobs)
         self.assertEqual(self.jobs.reserve_render("done"), (None, "busy"))
 
+    def test_closed_admission_refuses_new_jobs_until_reopened(self):
+        complete_transcription(self.jobs)
+        self.assertTrue(self.jobs.close_admission())
+        self.assertIsNone(self.jobs.reserve_transcription())
+        self.assertEqual(self.jobs.reserve_render("done"), (None, "busy"))
+        self.jobs.reopen_admission()
+        self.assertIsNotNone(self.jobs.reserve_transcription())
+        self.assertFalse(self.jobs.close_admission())
+        self.assertIsNone(self.jobs.reserve_transcription())
+
     def test_render_reservation_reports_why_it_was_refused(self):
         self.assertEqual(self.jobs.reserve_render("missing"), (None, "not_ready"))
         complete_transcription(self.jobs, "audio", has_video=False)

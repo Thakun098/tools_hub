@@ -9,6 +9,18 @@ SRT_TIMESTAMP_RE = re.compile(
     r"(\d{2,}):(\d{2}):(\d{2}),(\d{3})$"
 )
 
+_THAI_LATIN_BOUNDARY_RE = re.compile(
+    r"(?<=[\u0E01-\u0E3A\u0E40-\u0E5B])(?=[A-Za-z0-9])|"
+    r"(?<=[A-Za-z0-9])(?=[\u0E01-\u0E3A\u0E40-\u0E5B])"
+)
+
+
+def space_thai_latin_boundaries(text: str) -> str:
+    """Insert a single space between adjacent Thai characters and ASCII alphanumerics."""
+    if not text:
+        return text
+    return _THAI_LATIN_BOUNDARY_RE.sub(" ", text)
+
 
 def timestamp_to_ms(parts):
     hours, minutes, seconds, millis = (int(value) for value in parts)

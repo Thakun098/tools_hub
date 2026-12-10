@@ -3,6 +3,14 @@
 import hashlib
 import os
 import re
+import threading
+import time
+
+
+_GPU_VENDORS_LOCK = threading.Lock()
+_GPU_VENDORS_CACHE = None
+_GPU_VENDORS_CACHE_AT = 0.0
+GPU_VENDORS_TTL_SECONDS = 60.0
 
 
 COMPUTE_MODES = {"cpu", "gpu"}
@@ -79,10 +87,10 @@ def normalize_gpu_backend(value):
     return value
 
 
-def runtime_root(app_dir, backend):
+def runtime_root(runtimes_folder, backend):
     if backend not in GPU_BACKENDS_INFO:
         raise ValueError("ไม่รองรับ GPU backend ที่เลือก")
-    return os.path.join(app_dir, "gpu-runtimes", backend, GPU_RUNTIME_VERSION)
+    return os.path.join(runtimes_folder, backend, GPU_RUNTIME_VERSION)
 
 
 def runtime_executable(root):
@@ -110,10 +118,10 @@ def runtime_manifest(root):
         return None
 
 
-def installed_runtime(app_dir, backend):
+def installed_runtime(runtimes_folder, backend):
     if backend not in GPU_BACKENDS_INFO:
         return None
-    root = runtime_root(app_dir, backend)
+    root = runtime_root(runtimes_folder, backend)
     executable = runtime_executable(root)
     if not executable:
         return None
@@ -134,11 +142,7 @@ def sha256_file(path, chunk_size=1024 * 1024):
     return digest.hexdigest()
 
 
-def detect_gpu_vendors():
-    """Return vendor hints without treating hardware presence as runtime support."""
-    forced = os.environ.get("FREESRT_GPU_VENDOR", "").strip().lower()
-    if forced:
-        return sorted({item for item in re.split(r"[,; ]+", forced) if item in {"nvidia", "amd", "intel"}})
+def _query_windows_gpu_vendors():
     if os.name != "nt":
         return []
     try:
@@ -175,6 +179,27 @@ def detect_gpu_vendors():
     finally:
         winreg.CloseKey(root)
     return sorted(vendors)
+
+
+def detect_gpu_vendors(force_refresh=False):
+    """Return vendor hints with a 60s TTL cache to avoid repeated Win32 registry scans."""
+    global _GPU_VENDORS_CACHE, _GPU_VENDORS_CACHE_AT
+    forced = os.environ.get("FREESRT_GPU_VENDOR", "").strip().lower()
+    if forced:
+        return sorted({item for item in re.split(r"[,; ]+", forced) if item in {"nvidia", "amd", "intel"}})
+    now = time.monotonic()
+    with _GPU_VENDORS_LOCK:
+        if (
+            not force_refresh
+            and _GPU_VENDORS_CACHE is not None
+            and (now - _GPU_VENDORS_CACHE_AT) < GPU_VENDORS_TTL_SECONDS
+        ):
+            return list(_GPU_VENDORS_CACHE)
+    vendors = _query_windows_gpu_vendors()
+    with _GPU_VENDORS_LOCK:
+        _GPU_VENDORS_CACHE = tuple(vendors)
+        _GPU_VENDORS_CACHE_AT = time.monotonic()
+    return list(vendors)
 
 
 def recommended_backend(vendors):

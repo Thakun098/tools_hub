@@ -1,0 +1,4 @@
+# CPU PyTorch, paxa-poopeyasr, and PyInstaller are installed by build_paxa_runtime.ps1.
+numpy
+safetensors
+soundfile

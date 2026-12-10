@@ -1,3 +1,11 @@
+## 2026-12-10 — Paxa ASR multi-engine support
+
+- Added a dual-engine architecture (`whisper` and `paxa`) with an Engine toggle (`Whisper` vs `Paxa ASR`) in the Setup view, model filtering by engine, and persisted engine preferences.
+- Added the `freesrt-paxa` CPU sidecar CLI (`paxa_sidecar/freesrt_paxa.py`) with streaming `PROGRESS 0..100` output, UTF-8 `--boost-file` glossary word boosting, and atomic `.srt` writes, plus repeatable build scripts (`build_paxa_runtime.ps1`, `build_paxa_model_bundle.ps1`).
+- Added optional SHA-256-verified one-click downloads for the Paxa CPU sidecar runtime (`/api/engines/<engine>/download`, `/api/engines/<engine>/cancel`, `/api/engines/download-status`) and archive-backed `paxa-poopeyasr-50m-int8` model bundle, keeping both out of the base portable ZIP.
+- Added deterministic Thai-Latin boundary spacing (`space_thai_latin_boundaries`) for Paxa output only while keeping `.original.srt` preservation, segmentation, Editor, and MP4 burn-in identical across both engines.
+- Added Paxa PoopeyASR by Paxa Labs attribution and full CC BY-SA 4.0, Apache 2.0, and NOTICE texts under `THIRD_PARTY_NOTICES.md` and `licenses/`.
+
 ## 2026-12-02 — FreeSRT 4.3.0
 
 - GPU runtime panel shows a status chip and progress bar: installing, ready, installed but not working, failed, cancelled, or no download for this version.
@@ -279,6 +287,7 @@
 - Invalid model names are rejected before transcription starts.
 - UI language and model explanations were rewritten for non-technical Thai users.
 - Model and transcription finalization now share the state lock with cancellation to avoid contradictory terminal states.
+- Job logs retain the latest 500 lines with an absolute append count; status endpoints support incremental `since` polling, and whisper failure summaries retain bounded output.
 
 ### Cleanup behavior
 
@@ -292,3 +301,5 @@
 - Concurrent transcription jobs are not yet queued or rate-limited.
 - Media validation still relies on FFmpeg; dedicated `ffprobe` validation is planned.
 - Portable `.exe` packaging is planned for the next phase and is not part of this release.
+
+- Model status requests now poll only during active downloads, and GPU runtime probe results are cached per runtime until executable metadata changes; explicit probes refresh the cache.

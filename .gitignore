@@ -18,6 +18,8 @@
 /outputs/
 /uploads/
 /runtimes/
+/external_plugins/
+hub_port.txt
 plugins/*/data/
 plugins/*/models/
 plugins/*/output/
@@ -35,6 +37,10 @@ plugins/*/uploads/
 **/.mcp.json
 **/agentdb.rvf*
 **/ruvector.db
+**/.hypothesis/
+.impeccable/
+graphify-out/
+.scratch/test-tmp/
 
 # Logs, temporary files, and secrets
 *.log

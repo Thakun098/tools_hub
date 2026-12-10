@@ -1,24 +1,114 @@
-"""Whisper model metadata shown by the API and frontend."""
+"""STT model metadata shown by the API and frontend."""
+
+import os
+
+DEFAULT_PAXA_MODEL_URL = (
+    "https://github.com/Thakun098/freesrt-runtimes/releases/download/"
+    "paxa-model-freesrt.1/paxa-poopeyasr-50m-int8-freesrt.1.zip"
+)
 
 MODELS_INFO = {
     "ggml-base.bin": {
-        "name": "Base", "url": "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.bin", "size": "148 MB",
-        "description": "ทำงานเร็วและใช้ทรัพยากรน้อย เหมาะสำหรับทดลองหรือไฟล์เสียงที่ชัดเจน", "speed": "เร็วมาก", "accuracy": "พื้นฐาน",
-        "recommended_for": "ทดลองใช้งาน คลิปสั้น และเครื่องสเปกไม่สูง", "memory_hint": "ใช้หน่วยความจำน้อย", "badge": "เบาและเร็ว"},
+        "engine": "whisper",
+        "name": "Base",
+        "url": "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.bin",
+        "size": "148 MB",
+        "description": "ทำงานเร็วและใช้ทรัพยากรน้อย เหมาะสำหรับทดลองหรือไฟล์เสียงที่ชัดเจน",
+        "speed": "เร็วมาก",
+        "accuracy": "พื้นฐาน",
+        "recommended_for": "ทดลองใช้งาน คลิปสั้น และเครื่องสเปกไม่สูง",
+        "memory_hint": "ใช้หน่วยความจำน้อย",
+        "badge": "เบาและเร็ว",
+    },
     "ggml-small.bin": {
-        "name": "Small", "url": "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-small.bin", "size": "466 MB",
-        "description": "สมดุลระหว่างความเร็วและความแม่นยำ เหมาะกับงานทั่วไปบนคอมพิวเตอร์ส่วนใหญ่", "speed": "เร็ว", "accuracy": "ดี",
-        "recommended_for": "งานตัดต่อทั่วไปและคลิปที่เสียงค่อนข้างชัด", "memory_hint": "ใช้หน่วยความจำปานกลาง", "badge": "เครื่องทั่วไป"},
+        "engine": "whisper",
+        "name": "Small",
+        "url": "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-small.bin",
+        "size": "466 MB",
+        "description": "สมดุลระหว่างความเร็วและความแม่นยำ เหมาะกับงานทั่วไปบนคอมพิวเตอร์ส่วนใหญ่",
+        "speed": "เร็ว",
+        "accuracy": "ดี",
+        "recommended_for": "งานตัดต่อทั่วไปและคลิปที่เสียงค่อนข้างชัด",
+        "memory_hint": "ใช้หน่วยความจำปานกลาง",
+        "badge": "เครื่องทั่วไป",
+    },
     "ggml-medium.bin": {
-        "name": "Medium", "url": "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-medium.bin", "size": "1.5 GB",
-        "description": "แม่นยำขึ้นสำหรับเสียงที่ฟังยากหรือหลายภาษา แต่ใช้เวลาประมวลผลนานขึ้น", "speed": "ปานกลาง", "accuracy": "สูง",
-        "recommended_for": "งานจริงที่ต้องการความแม่นยำเพิ่มขึ้น", "memory_hint": "ควรมี RAM ว่างอย่างน้อยประมาณ 3 GB", "badge": "แม่นยำสูง"},
+        "engine": "whisper",
+        "name": "Medium",
+        "url": "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-medium.bin",
+        "size": "1.5 GB",
+        "description": "แม่นยำขึ้นสำหรับเสียงที่ฟังยากหรือหลายภาษา แต่ใช้เวลาประมวลผลนานขึ้น",
+        "speed": "ปานกลาง",
+        "accuracy": "สูง",
+        "recommended_for": "งานจริงที่ต้องการความแม่นยำเพิ่มขึ้น",
+        "memory_hint": "ควรมี RAM ว่างอย่างน้อยประมาณ 3 GB",
+        "badge": "แม่นยำสูง",
+    },
     "ggml-large-v3-turbo.bin": {
-        "name": "Large v3 Turbo", "url": "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo.bin", "size": "1.6 GB",
-        "description": "ความแม่นยำสูงและเร็วกว่า Large v3 เหมาะกับงานภาษาไทยและงานตัดต่อจริง", "speed": "ค่อนข้างเร็ว", "accuracy": "สูงมาก",
-        "recommended_for": "งานภาษาไทยและงานประจำวันบนเครื่องระดับกลางถึงสูง", "memory_hint": "ควรมี RAM ว่างอย่างน้อยประมาณ 4 GB", "badge": "แนะนำ"},
+        "engine": "whisper",
+        "name": "Large v3 Turbo",
+        "url": "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo.bin",
+        "size": "1.6 GB",
+        "description": "ความแม่นยำสูงและเร็วกว่า Large v3 เหมาะกับงานภาษาไทยและงานตัดต่อจริง",
+        "speed": "ค่อนข้างเร็ว",
+        "accuracy": "สูงมาก",
+        "recommended_for": "งานภาษาไทยและงานประจำวันบนเครื่องระดับกลางถึงสูง",
+        "memory_hint": "ควรมี RAM ว่างอย่างน้อยประมาณ 4 GB",
+        "badge": "แนะนำ",
+    },
     "ggml-large-v3.bin": {
-        "name": "Large v3", "url": "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3.bin", "size": "3.1 GB",
-        "description": "เน้นความแม่นยำสูงสุด แต่ช้าและใช้ทรัพยากรมาก เหมาะกับงานสำคัญที่ยอมรอได้", "speed": "ช้า", "accuracy": "สูงสุด",
-        "recommended_for": "เสียงยาก งานหลายภาษา และงานที่เน้นคุณภาพ", "memory_hint": "ควรมี RAM ว่างอย่างน้อยประมาณ 6 GB", "badge": "คุณภาพสูงสุด"},
+        "engine": "whisper",
+        "name": "Large v3",
+        "url": "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3.bin",
+        "size": "3.1 GB",
+        "description": "เน้นความแม่นยำสูงสุด แต่ช้าและใช้ทรัพยากรมาก เหมาะกับงานสำคัญที่ยอมรอได้",
+        "speed": "ช้า",
+        "accuracy": "สูงสุด",
+        "recommended_for": "เสียงยาก งานหลายภาษา และงานที่เน้นคุณภาพ",
+        "memory_hint": "ควรมี RAM ว่างอย่างน้อยประมาณ 6 GB",
+        "badge": "คุณภาพสูงสุด",
+    },
+    "paxa-poopeyasr-50m-int8": {
+        "engine": "paxa",
+        "archive": True,
+        "required_files": ["model.int8.safetensors", "config.json"],
+        "name": "Paxa PoopeyASR-50M (int8)",
+        "url": os.environ.get("FREESRT_PAXA_MODEL_URL", "").strip() or DEFAULT_PAXA_MODEL_URL,
+        "sha256": os.environ.get("FREESRT_PAXA_MODEL_SHA256", "").strip().lower(),
+        "size": "57 MB",
+        "description": "โมเดลภาษาไทย-อังกฤษขนาดกะทัดรัดจาก Paxa Labs ทำงานบน CPU ได้โดยไม่ต้องใช้การ์ดจอ",
+        "speed": "เร็วบน CPU",
+        "accuracy": "เด่นภาษาไทยผสมอังกฤษ",
+        "recommended_for": "คลิปภาษาไทยที่มีคำศัพท์ภาษาอังกฤษปน และเครื่องที่เน้นใช้งานบน CPU",
+        "memory_hint": "ใช้หน่วยความจำน้อย เหมาะกับเครื่องทั่วไป",
+        "badge": "ไทย-อังกฤษ เบาเครื่อง",
+        "license": "CC BY-SA 4.0",
+        "attribution": "Paxa PoopeyASR by Paxa Labs",
+        "source_url": "https://huggingface.co/paxalabs/paxa-poopeyasr-50m",
+    },
 }
+
+
+def model_download_info(filename, models_info=MODELS_INFO):
+    info = dict(models_info[filename])
+    if info.get("engine") == "paxa":
+        url = os.environ.get("FREESRT_PAXA_MODEL_URL")
+        sha256 = os.environ.get("FREESRT_PAXA_MODEL_SHA256")
+        if url is not None:
+            info["url"] = url.strip() or info.get("url", "")
+        if sha256 is not None:
+            info["sha256"] = sha256.strip().lower()
+    return info
+
+
+def is_model_ready(model_folder, filename, models_info=MODELS_INFO):
+    info = models_info.get(filename)
+    if not info:
+        return False
+    target = os.path.join(model_folder, filename)
+    required_files = info.get("required_files")
+    if required_files or info.get("archive"):
+        if not os.path.isdir(target):
+            return False
+        return all(os.path.isfile(os.path.join(target, rel)) for rel in (required_files or ()))
+    return os.path.exists(target)

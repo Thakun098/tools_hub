@@ -6,7 +6,7 @@ from PyInstaller.utils.hooks import collect_all
 datas = []
 binaries = []
 hiddenimports = []
-for package in ("rembg", "onnxruntime", "pymatting", "skimage", "scipy", "pooch", "PIL"):
+for package in ("rembg", "onnxruntime", "pymatting", "skimage", "scipy", "pooch", "PIL", "vtracer"):
     package_datas, package_binaries, package_hiddenimports = collect_all(package)
     datas += package_datas
     binaries += package_binaries

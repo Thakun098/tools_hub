@@ -39,6 +39,29 @@ If the declared package or one of its submodules already exists in `sys.modules`
 
 Use `hub_paths.plugin_data(id)`, `plugin_models(id)`, `plugin_runtimes(id)`, `plugin_uploads(id)`, and `plugin_outputs(id)` for writable files. Bundled plugin resources under `plugin_dir` must be treated as read-only.
 
+## Lifecycle hooks and optional Hub services
+
+The 3-argument `register(plugin_dir, manifest, hub_paths)` signature is unchanged and backward compatible. Plugins may optionally integrate with Tools Hub lifecycle and runtime services:
+
+### Graceful restart and shutdown hooks (`prepare_restart` / `cancel_restart`)
+
+A plugin runtime returned in `PluginRegistration(blueprint=..., runtime=runtime)` may implement:
+
+- `prepare_restart() -> bool`: return `True` if the plugin is idle and ready for Tools Hub to restart or shut down (and stop accepting new work until cancelled), or `False` if a job is in progress.
+- `cancel_restart() -> None`: resume normal operation if another plugin refused the restart/shutdown or the transition failed.
+
+### Background Task Registry (`hub_paths.tasks`)
+
+`hub_paths.tasks` (also published at `app.extensions["hub_tasks"]`) provides a thread-safe `HubTaskRegistry` (may be `None` when a plugin runs standalone outside Tools Hub):
+
+- `report(plugin_id, task_id, title, stage="", status="running", progress=0.0, eta_seconds=None, cancel_callback=None)`: report progress and state (`"queued"`, `"running"`, `"completed"`, `"failed"`, `"cancelled"`). Updates are broadcast live to the Tools Hub task bar over `GET /api/hub/events` (SSE) and listed at `GET /api/hub/tasks`.
+- `has_active_tasks(plugin_id=None) -> bool`: active tasks automatically block non-forced restart, shutdown, uninstall, and storage cleanup even if the plugin does not implement `prepare_restart()`.
+- `cancel(plugin_id, task_id)`: invokes the registered `cancel_callback` when the user cancels a task from the Hub UI (`POST /api/hub/tasks/<plugin_id>/<task_id>/cancel`).
+
+### Managed child processes (`hub_paths.process_group`)
+
+`hub_paths.process_group` (also at `app.extensions["hub_process_group"]`) wraps a Win32 Job Object (`JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`) on Windows and is a safe no-op elsewhere. Plugins that spawn external binaries should call `hub_paths.process_group.assign_process(popen_or_pid)` (when `hub_paths.process_group` is not `None`) so child processes never orphan if Tools Hub exits.
+
 
 ## Monorepo distribution
 

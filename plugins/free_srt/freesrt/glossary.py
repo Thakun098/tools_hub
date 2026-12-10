@@ -25,3 +25,17 @@ def build_initial_prompt(entries):
     terms = [entry["to"] for entry in entries if entry.get("to")]
     return ", ".join(terms)[:1000]
 
+
+def extract_boost_terms(entries):
+    """Return deduplicated, stripped, non-empty glossary `to` terms preserving order."""
+    terms = []
+    seen = set()
+    for entry in entries or ():
+        if not isinstance(entry, dict):
+            continue
+        term = str(entry.get("to", "")).strip()
+        if term and term not in seen:
+            seen.add(term)
+            terms.append(term)
+    return terms
+

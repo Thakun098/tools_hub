@@ -4,6 +4,7 @@ import time
 
 from .subtitle_style import DEFAULT_SUBTITLE_FONT, normalize_subtitle_style
 from .compute import normalize_compute_mode, normalize_gpu_backend
+from .engines import DEFAULT_ENGINE, normalize_engine
 from .subtitles import parse_srt, serialize_srt
 
 
@@ -11,6 +12,10 @@ def normalize_preferences(payload, models_info, existing=None):
     if not isinstance(payload, dict):
         raise ValueError("ข้อมูลการตั้งค่าไม่ถูกต้อง")
     result = dict(existing or {})
+    if "engine" in payload:
+        result["engine"] = normalize_engine(payload["engine"])
+    elif not result.get("engine"):
+        result["engine"] = DEFAULT_ENGINE
     if "compute_mode" in payload:
         result["compute_mode"] = normalize_compute_mode(payload["compute_mode"])
     if "gpu_backend" in payload:

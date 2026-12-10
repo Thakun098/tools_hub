@@ -11,6 +11,7 @@ import unittest
 import urllib.error
 import urllib.request
 import uuid
+import xml.etree.ElementTree as ET
 import zipfile
 
 from PIL import Image
@@ -75,7 +76,8 @@ class PackagedImagePluginTest(unittest.TestCase):
                             self.fail(f"ToolsHub exited early with code {process.returncode}")
                         time.sleep(.2)
                 self.assertIsNotNone(health, "packaged Hub did not become healthy")
-                self.assertIn("image_universal_tools", health["loaded_plugin_ids"])
+                _, plugin_statuses = _json_request(origin + "/api/hub/plugins")
+                self.assertIn("image_universal_tools", health["loaded_plugin_ids"], plugin_statuses)
                 for path in ("/image-tools/", "/image-tools/api/models", "/image-tools/static/app.js"):
                     with urllib.request.urlopen(origin + path, timeout=5) as response:
                         self.assertEqual(response.status, 200, path)
@@ -94,32 +96,45 @@ class PackagedImagePluginTest(unittest.TestCase):
                     method="POST",
                     headers={"Content-Type": f"multipart/form-data; boundary={boundary}"},
                 )
-                with urllib.request.urlopen(upload_request, timeout=10) as response:
-                    upload_id = json.load(response)["uploads"][0]["id"]
-                _, created = _json_request(
-                    origin + "/image-tools/api/jobs",
-                    method="POST",
-                    payload={
-                        "upload_ids": [upload_id],
-                        "operation": "convert",
-                        "settings": {"format": "WEBP", "quality": 80, "background": "transparent"},
-                    },
-                )
-                self.assertEqual(len(created["jobs"]), 1)
-                deadline = time.monotonic() + 90
-                job = None
-                while time.monotonic() < deadline:
-                    _, jobs = _json_request(origin + "/image-tools/api/jobs")
-                    job = jobs["jobs"][0]
-                    if job["status"] in {"completed", "failed", "cancelled"}:
-                        break
-                    time.sleep(.25)
-                self.assertEqual(job["status"], "completed", job.get("error"))
-                with urllib.request.urlopen(origin + job["output_url"], timeout=10) as response:
-                    output = response.read()
-                with Image.open(io.BytesIO(output)) as converted:
-                    self.assertEqual(converted.format, "WEBP")
-                    self.assertEqual(converted.size, (30, 20))
+                for settings in (
+                    {"format": "WEBP", "quality": 80, "background": "transparent"},
+                    {"format": "SVG", "background": "transparent"},
+                    {"format": "SVG", "background": "transparent", "svg_mode": "vector"},
+                ):
+                    with self.subTest(settings=settings):
+                        with urllib.request.urlopen(upload_request, timeout=10) as response:
+                            upload_id = json.load(response)["uploads"][0]["id"]
+                        _, created = _json_request(
+                            origin + "/image-tools/api/jobs",
+                            method="POST",
+                            payload={
+                                "upload_ids": [upload_id],
+                                "operation": "convert",
+                                "settings": settings,
+                            },
+                        )
+                        self.assertEqual(len(created["jobs"]), 1)
+                        job_id = created["jobs"][0]["id"]
+                        deadline = time.monotonic() + 90
+                        job = None
+                        while time.monotonic() < deadline:
+                            _, jobs = _json_request(origin + "/image-tools/api/jobs")
+                            job = next(job for job in jobs["jobs"] if job["id"] == job_id)
+                            if job["status"] in {"completed", "failed", "cancelled"}:
+                                break
+                            time.sleep(.25)
+                        self.assertEqual(job["status"], "completed", job.get("error"))
+                        with urllib.request.urlopen(origin + job["output_url"], timeout=10) as response:
+                            output = response.read()
+                        if settings["format"] == "WEBP":
+                            with Image.open(io.BytesIO(output)) as converted:
+                                self.assertEqual(converted.format, "WEBP")
+                                self.assertEqual(converted.size, (30, 20))
+                        else:
+                            root = ET.fromstring(output)
+                            self.assertEqual(root.attrib["viewBox"], "0 0 30 20")
+                            expected_tag = "path" if settings.get("svg_mode") == "vector" else "image"
+                            self.assertTrue(root.findall("{http://www.w3.org/2000/svg}" + expected_tag))
             finally:
                 if process.poll() is None:
                     process.terminate()

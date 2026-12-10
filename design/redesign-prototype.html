@@ -1,0 +1,1987 @@
+<!DOCTYPE html>
+<html lang="th" data-theme="dark" data-lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tools Hub + FreeSRT — Interactive UI Prototype</title>
+<style>
+  /* =========================================================================
+     SHARED DESIGN TOKENS (Synced between Tools Hub Shell & All Plugins)
+     ========================================================================= */
+  :root,
+  html[data-theme="dark"] {
+    color-scheme: dark;
+    --bg: #0c1017;
+    --bg-elevated: #121822;
+    --bg-rail: #0f141d;
+    --surface: #161e2b;
+    --surface-hover: #1d2738;
+    --surface-soft: rgba(255, 255, 255, 0.04);
+    --border: rgba(255, 255, 255, 0.09);
+    --border-strong: rgba(255, 255, 255, 0.17);
+    --text: #f3f6fb;
+    --text-soft: #c5d0df;
+    --muted: #8796ab;
+    --accent: #b6f34a;
+    --accent-hover: #c7f86c;
+    --accent-ink: #121d06;
+    --accent-soft: rgba(182, 243, 74, 0.13);
+    --primary: #4f94ff;
+    --primary-hover: #6aa5ff;
+    --primary-ink: #ffffff;
+    --primary-soft: rgba(79, 148, 255, 0.15);
+    --success: #3dd68c;
+    --success-soft: rgba(61, 214, 140, 0.14);
+    --warning: #f5b942;
+    --warning-soft: rgba(245, 185, 66, 0.14);
+    --danger: #ff7171;
+    --danger-soft: rgba(255, 113, 113, 0.14);
+    --stage-bg: #07090d;
+    --shadow-sm: 0 2px 8px rgba(0, 0, 0, 0.25);
+    --shadow-lg: 0 18px 48px rgba(0, 0, 0, 0.42);
+    --radius-lg: 16px;
+    --radius-md: 12px;
+    --radius-sm: 8px;
+    --font-ui: "Inter", "Leelawadee UI", "Segoe UI", system-ui, -apple-system, sans-serif;
+    --font-mono: ui-monospace, "Cascadia Code", Consolas, monospace;
+  }
+
+  html[data-theme="light"] {
+    color-scheme: light;
+    --bg: #f3f1ec;
+    --bg-elevated: #fbfaf7;
+    --bg-rail: #f7f5f0;
+    --surface: #ffffff;
+    --surface-hover: #f4f6fa;
+    --surface-soft: rgba(25, 38, 54, 0.035);
+    --border: rgba(25, 38, 54, 0.11);
+    --border-strong: rgba(25, 38, 54, 0.22);
+    --text: #16202e;
+    --text-soft: #364559;
+    --muted: #627083;
+    --accent: #2447d8;
+    --accent-hover: #1b38b3;
+    --accent-ink: #ffffff;
+    --accent-soft: rgba(36, 71, 216, 0.1);
+    --primary: #2447d8;
+    --primary-hover: #1b38b3;
+    --primary-ink: #ffffff;
+    --primary-soft: rgba(36, 71, 216, 0.1);
+    --success: #117a4b;
+    --success-soft: rgba(17, 122, 75, 0.1);
+    --warning: #9a6000;
+    --warning-soft: rgba(154, 96, 0, 0.11);
+    --danger: #c62828;
+    --danger-soft: rgba(198, 40, 40, 0.1);
+    --stage-bg: #11151d;
+    --shadow-sm: 0 2px 8px rgba(22, 32, 46, 0.06);
+    --shadow-lg: 0 18px 44px rgba(22, 32, 46, 0.12);
+  }
+
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--font-ui);
+    font-size: 14px;
+    line-height: 1.5;
+    overflow: hidden;
+  }
+  button, input, select, textarea { font: inherit; color: inherit; }
+  button { cursor: pointer; }
+  button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+
+  /* =========================================================================
+     HUB KEEP-ALIVE WORKSPACE SHELL
+     ========================================================================= */
+  .shell {
+    display: grid;
+    grid-template-columns: 236px minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr) auto;
+    height: 100vh;
+  }
+
+  .rail {
+    grid-row: 1 / 3;
+    background: var(--bg-rail);
+    border-right: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    padding: 18px 14px 14px;
+    gap: 18px;
+    overflow-y: auto;
+  }
+
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 11px;
+    padding: 4px 8px;
+  }
+  .brand-mark {
+    width: 34px;
+    height: 34px;
+    border-radius: 10px;
+    background: var(--accent);
+    color: var(--accent-ink);
+    display: grid;
+    place-items: center;
+    font-weight: 850;
+    font-size: 15px;
+    flex: none;
+    box-shadow: 0 6px 16px color-mix(in srgb, var(--accent) 28%, transparent);
+  }
+  .brand-title { font-weight: 780; font-size: 15px; letter-spacing: -0.02em; }
+  .brand-sub { font-size: 11px; color: var(--muted); }
+
+  .rail-section { display: grid; gap: 4px; }
+  .rail-label {
+    padding: 4px 10px;
+    font-size: 10px;
+    font-weight: 750;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--muted);
+  }
+
+  .nav-btn {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    width: 100%;
+    padding: 9px 11px;
+    border: 1px solid transparent;
+    border-radius: 10px;
+    background: transparent;
+    color: var(--muted);
+    font-size: 13px;
+    font-weight: 550;
+    text-align: left;
+    transition: background 0.15s, color 0.15s, border-color 0.15s;
+  }
+  .nav-btn:hover { background: var(--surface-soft); color: var(--text); }
+  .nav-btn.active {
+    background: var(--surface);
+    color: var(--text);
+    border-color: var(--border);
+    box-shadow: var(--shadow-sm);
+  }
+  .nav-btn.active .nav-indicator {
+    background: var(--accent);
+  }
+  .nav-indicator {
+    width: 3px;
+    height: 16px;
+    border-radius: 99px;
+    background: transparent;
+    margin-left: -4px;
+  }
+  .nav-pill {
+    margin-left: auto;
+    padding: 1px 7px;
+    border-radius: 99px;
+    font-size: 10.5px;
+    font-weight: 700;
+    background: var(--accent-soft);
+    color: var(--accent);
+  }
+  .nav-pill.live {
+    background: var(--success-soft);
+    color: var(--success);
+  }
+  .nav-pill.busy {
+    background: var(--warning-soft);
+    color: var(--warning);
+  }
+
+  .tool-badge-icon {
+    width: 24px;
+    height: 24px;
+    border-radius: 7px;
+    display: grid;
+    place-items: center;
+    color: #fff;
+    font-size: 10px;
+    font-weight: 800;
+    flex: none;
+  }
+  .tool-badge-icon.srt { background: linear-gradient(135deg, #f06d57, #c72e52); }
+  .tool-badge-icon.img { background: linear-gradient(135deg, #7c66ff, #4327b8); }
+
+  .rail-footer {
+    margin-top: auto;
+    padding: 12px;
+    border-radius: var(--radius-md);
+    background: var(--surface);
+    border: 1px solid var(--border);
+    display: grid;
+    gap: 10px;
+  }
+  .server-status {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 11.5px;
+    color: var(--text-soft);
+  }
+  .status-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--success);
+    display: inline-block;
+    margin-right: 6px;
+    box-shadow: 0 0 0 3px var(--success-soft);
+  }
+  .rail-footer-actions {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 6px;
+  }
+
+  /* Main Workspace Area */
+  .workspace {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+    background: var(--bg);
+  }
+
+  .topbar {
+    height: 52px;
+    flex: none;
+    padding: 0 20px;
+    border-bottom: 1px solid var(--border);
+    background: var(--bg-elevated);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 14px;
+  }
+  .topbar-left { display: flex; align-items: center; gap: 10px; min-width: 0; }
+  .crumb { font-size: 12.5px; color: var(--muted); white-space: nowrap; }
+  .crumb strong { color: var(--text); font-weight: 650; }
+  .proto-badge {
+    padding: 2px 8px;
+    border-radius: 99px;
+    font-size: 10.5px;
+    font-weight: 700;
+    background: var(--accent-soft);
+    color: var(--accent);
+    border: 1px solid color-mix(in srgb, var(--accent) 30%, transparent);
+  }
+  .topbar-right { display: flex; align-items: center; gap: 8px; }
+
+  /* Buttons */
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    padding: 8px 13px;
+    border-radius: 9px;
+    border: 1px solid transparent;
+    font-size: 12.5px;
+    font-weight: 650;
+    white-space: nowrap;
+    transition: background 0.14s, border-color 0.14s, transform 0.1s, color 0.14s;
+  }
+  .btn:active:not(:disabled) { transform: translateY(1px); }
+  .btn:disabled { opacity: 0.45; cursor: not-allowed; }
+  .btn-accent {
+    background: var(--accent);
+    color: var(--accent-ink);
+  }
+  .btn-accent:hover:not(:disabled) { background: var(--accent-hover); }
+  .btn-primary {
+    background: var(--primary);
+    color: var(--primary-ink);
+  }
+  .btn-primary:hover:not(:disabled) { background: var(--primary-hover); }
+  .btn-ghost {
+    background: var(--surface);
+    border-color: var(--border);
+    color: var(--text);
+  }
+  .btn-ghost:hover:not(:disabled) { background: var(--surface-hover); border-color: var(--border-strong); }
+  .btn-danger-soft {
+    background: var(--danger-soft);
+    border-color: color-mix(in srgb, var(--danger) 30%, transparent);
+    color: var(--danger);
+  }
+  .btn-danger-soft:hover:not(:disabled) { background: var(--danger); color: #fff; }
+  .btn-sm { padding: 5px 10px; font-size: 11.5px; border-radius: 7px; }
+  .btn-lg { padding: 12px 22px; font-size: 14px; border-radius: 11px; }
+
+  .segmented {
+    display: inline-flex;
+    padding: 2px;
+    border-radius: 9px;
+    background: var(--surface-soft);
+    border: 1px solid var(--border);
+  }
+  .segmented button {
+    border: 0;
+    background: transparent;
+    color: var(--muted);
+    padding: 4px 9px;
+    border-radius: 7px;
+    font-size: 11.5px;
+    font-weight: 650;
+  }
+  .segmented button.active {
+    background: var(--surface);
+    color: var(--text);
+    box-shadow: var(--shadow-sm);
+  }
+
+  /* View panes (Keep-alive simulation!) */
+  .view-host {
+    flex: 1;
+    min-height: 0;
+    position: relative;
+    overflow: hidden;
+  }
+  .view-pane {
+    position: absolute;
+    inset: 0;
+    overflow-y: auto;
+    padding: 24px clamp(18px, 3vw, 40px) 40px;
+  }
+  .view-pane.no-pad {
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+
+  /* =========================================================================
+     GLOBAL BACKGROUND TASK BAR
+     ========================================================================= */
+  .task-bar {
+    grid-column: 2;
+    background: var(--bg-elevated);
+    border-top: 1px solid var(--border);
+    padding: 10px 20px;
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    box-shadow: 0 -6px 24px rgba(0, 0, 0, 0.16);
+    z-index: 20;
+  }
+  .task-bar-info { display: flex; align-items: center; gap: 10px; min-width: 0; flex: 1; }
+  .task-bar-meta { min-width: 0; flex: 1; }
+  .task-bar-title { font-size: 12.5px; font-weight: 650; display: flex; align-items: center; gap: 8px; }
+  .task-bar-sub { font-size: 11.5px; color: var(--muted); }
+  .progress-track {
+    height: 6px;
+    border-radius: 99px;
+    background: var(--border);
+    overflow: hidden;
+    width: 100%;
+  }
+  .progress-fill {
+    height: 100%;
+    border-radius: 99px;
+    background: var(--accent);
+    transition: width 0.25s ease;
+  }
+  .task-bar-progress { width: 220px; display: grid; gap: 4px; }
+  .task-bar-pct { display: flex; justify-content: space-between; font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
+
+  /* =========================================================================
+     HUB OVERVIEW / UPDATES / SETTINGS
+     ========================================================================= */
+  .hub-container { max-width: 1040px; margin: 0 auto; display: grid; gap: 22px; }
+  .hub-hero { display: flex; align-items: flex-end; justify-content: space-between; gap: 20px; flex-wrap: wrap; }
+  .hub-hero h1 { margin: 0; font-size: clamp(24px, 3vw, 34px); letter-spacing: -0.035em; line-height: 1.1; }
+  .hub-hero p { margin: 8px 0 0; color: var(--muted); max-width: 560px; }
+
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    box-shadow: var(--shadow-sm);
+  }
+  .card-head {
+    padding: 16px 20px;
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+  }
+  .card-title { font-size: 14.5px; font-weight: 720; }
+  .card-body { padding: 18px 20px; }
+
+  .search-input {
+    width: 240px;
+    padding: 7px 11px;
+    border-radius: 8px;
+    border: 1px solid var(--border);
+    background: var(--bg-elevated);
+    font-size: 12.5px;
+  }
+  .search-input:focus { border-color: var(--accent); outline: none; }
+
+  .tool-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(310px, 1fr)); gap: 14px; padding: 18px 20px; }
+  .tool-card {
+    padding: 16px;
+    border-radius: var(--radius-md);
+    border: 1px solid var(--border);
+    background: var(--bg-elevated);
+    display: grid;
+    gap: 12px;
+    transition: border-color 0.15s, transform 0.15s;
+  }
+  .tool-card:hover { border-color: var(--border-strong); transform: translateY(-1px); }
+  .tool-card-top { display: flex; align-items: flex-start; gap: 12px; }
+  .tool-card-icon {
+    width: 42px;
+    height: 42px;
+    border-radius: 12px;
+    display: grid;
+    place-items: center;
+    color: #fff;
+    font-weight: 800;
+    font-size: 15px;
+    flex: none;
+  }
+  .tool-card-icon.srt { background: linear-gradient(135deg, #f06d57, #c72e52); }
+  .tool-card-icon.img { background: linear-gradient(135deg, #7c66ff, #4327b8); }
+  .tool-card-name { font-weight: 740; font-size: 14.5px; }
+  .tool-card-desc { font-size: 12px; color: var(--muted); margin-top: 3px; }
+  .tag-row { display: flex; gap: 6px; flex-wrap: wrap; }
+  .tag {
+    padding: 2px 8px;
+    border-radius: 99px;
+    font-size: 11px;
+    font-weight: 600;
+    background: var(--surface-soft);
+    border: 1px solid var(--border);
+    color: var(--muted);
+  }
+  .tag.ok { color: var(--success); background: var(--success-soft); border-color: transparent; }
+  .tag.warn { color: var(--warning); background: var(--warning-soft); border-color: transparent; }
+  .tool-card-foot { display: flex; align-items: center; justify-content: space-between; padding-top: 8px; border-top: 1px solid var(--border); }
+
+  /* =========================================================================
+     FREESRT: SETUP VIEW (Clean, Focused, Progressive Disclosure)
+     ========================================================================= */
+  .srt-shell {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    min-height: 0;
+  }
+  .srt-header {
+    padding: 12px 20px;
+    border-bottom: 1px solid var(--border);
+    background: var(--bg-elevated);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 14px;
+    flex: none;
+  }
+  .srt-brand { display: flex; align-items: center; gap: 10px; }
+  .srt-brand-name { font-size: 16px; font-weight: 800; letter-spacing: -0.02em; }
+  .srt-brand-name span { color: var(--accent); }
+  .srt-header-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+
+  .srt-setup-scroll {
+    flex: 1;
+    overflow-y: auto;
+    padding: 26px 20px 44px;
+  }
+  .srt-setup-wrap {
+    max-width: 780px;
+    margin: 0 auto;
+    display: grid;
+    gap: 16px;
+  }
+
+  /* Opt-in GPU Banner */
+  .gpu-banner {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 14px;
+    padding: 13px 16px;
+    border-radius: var(--radius-md);
+    background: var(--primary-soft);
+    border: 1px solid color-mix(in srgb, var(--primary) 35%, transparent);
+    flex-wrap: wrap;
+  }
+  .gpu-banner-copy { display: flex; align-items: center; gap: 12px; min-width: 0; flex: 1; }
+  .gpu-badge {
+    width: 34px;
+    height: 34px;
+    border-radius: 10px;
+    background: var(--primary);
+    color: #fff;
+    display: grid;
+    place-items: center;
+    font-weight: 800;
+    font-size: 12px;
+    flex: none;
+  }
+  .gpu-banner strong { display: block; font-size: 13px; }
+  .gpu-banner span { display: block; font-size: 12px; color: var(--text-soft); }
+  .gpu-banner-actions { display: flex; align-items: center; gap: 8px; }
+
+  /* Hero Dropzone */
+  .dropzone-card {
+    padding: 28px 24px 22px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    box-shadow: var(--shadow-sm);
+    display: grid;
+    gap: 18px;
+  }
+  .dropzone {
+    border: 2px dashed var(--border-strong);
+    border-radius: var(--radius-md);
+    padding: 34px 20px;
+    text-align: center;
+    background: var(--surface-soft);
+    transition: border-color 0.16s, background 0.16s;
+    display: grid;
+    justify-items: center;
+    gap: 10px;
+  }
+  .dropzone:hover, .dropzone.has-file {
+    border-color: var(--accent);
+    background: color-mix(in srgb, var(--accent) 5%, var(--surface-soft));
+  }
+  .dropzone-icon {
+    width: 48px;
+    height: 48px;
+    border-radius: 14px;
+    background: var(--accent-soft);
+    color: var(--accent);
+    display: grid;
+    place-items: center;
+    font-size: 22px;
+  }
+  .dropzone h2 { margin: 0; font-size: 18px; letter-spacing: -0.02em; }
+  .dropzone p { margin: 0; font-size: 12.5px; color: var(--muted); }
+  .dropzone-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; justify-content: center; margin-top: 6px; }
+
+  .selected-file-pill {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 11px 14px;
+    border-radius: 10px;
+    background: var(--bg-elevated);
+    border: 1px solid var(--border);
+  }
+  .selected-file-pill strong { font-size: 13px; }
+  .selected-file-pill span { font-size: 11.5px; color: var(--muted); }
+
+  /* Quick Essentials Row */
+  .essentials-row {
+    display: grid;
+    grid-template-columns: 1.3fr 1fr auto;
+    gap: 12px;
+    align-items: end;
+  }
+  .field { display: grid; gap: 5px; }
+  .field label { font-size: 11.5px; font-weight: 600; color: var(--muted); }
+  .field select, .field input {
+    height: 38px;
+    padding: 0 10px;
+    border-radius: 8px;
+    border: 1px solid var(--border);
+    background: var(--bg-elevated);
+    font-size: 13px;
+  }
+
+  /* Collapsible Advanced Drawer */
+  .advanced-drawer {
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    background: var(--bg-elevated);
+    overflow: hidden;
+  }
+  .advanced-tabs {
+    display: flex;
+    gap: 4px;
+    padding: 8px 10px;
+    border-bottom: 1px solid var(--border);
+    background: var(--surface-soft);
+  }
+  .advanced-tab {
+    border: 0;
+    background: transparent;
+    color: var(--muted);
+    padding: 6px 11px;
+    border-radius: 7px;
+    font-size: 12px;
+    font-weight: 650;
+  }
+  .advanced-tab.active {
+    background: var(--surface);
+    color: var(--text);
+    box-shadow: var(--shadow-sm);
+  }
+  .advanced-body { padding: 14px 16px; display: grid; gap: 12px; }
+
+  .storage-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 10px 12px;
+    border-radius: 9px;
+    border: 1px solid var(--border);
+    background: var(--surface);
+  }
+  .storage-row strong { font-size: 13px; display: block; }
+  .storage-row small { font-size: 11.5px; color: var(--muted); }
+
+  /* Job Progress Panel */
+  .job-card {
+    padding: 18px 20px;
+    border-radius: var(--radius-md);
+    background: var(--bg-elevated);
+    border: 1px solid color-mix(in srgb, var(--accent) 40%, var(--border));
+    display: grid;
+    gap: 12px;
+  }
+  .job-stages {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .stage-chip {
+    padding: 4px 10px;
+    border-radius: 99px;
+    font-size: 11.5px;
+    font-weight: 600;
+    background: var(--surface-soft);
+    color: var(--muted);
+    border: 1px solid var(--border);
+  }
+  .stage-chip.done { color: var(--success); background: var(--success-soft); border-color: transparent; }
+  .stage-chip.active { color: var(--accent); background: var(--accent-soft); border-color: color-mix(in srgb, var(--accent) 45%, transparent); }
+
+  /* =========================================================================
+     FREESRT: STUDIO EDITOR VIEW (Spacious Split-Pane, Fast & Ergonomic)
+     ========================================================================= */
+  .editor-layout {
+    flex: 1;
+    min-height: 0;
+    display: grid;
+    grid-template-columns: minmax(360px, 44%) minmax(460px, 56%);
+  }
+
+  /* Left: Preview Stage */
+  .preview-pane {
+    background: var(--bg-rail);
+    border-right: 1px solid var(--border);
+    padding: 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    overflow-y: auto;
+  }
+  .video-stage {
+    position: relative;
+    aspect-ratio: 16 / 9;
+    width: 100%;
+    border-radius: var(--radius-md);
+    background: radial-gradient(circle at 30% 25%, #1e283b 0%, #0b0e15 70%);
+    border: 1px solid var(--border);
+    overflow: hidden;
+    display: grid;
+    place-items: center;
+  }
+  .video-mock-wave {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    height: 60px;
+    opacity: 0.45;
+  }
+  .video-mock-wave span {
+    width: 4px;
+    border-radius: 99px;
+    background: var(--accent);
+    animation: wave 1.1s ease-in-out infinite alternate;
+  }
+  .video-stage.paused .video-mock-wave span { animation-play-state: paused; opacity: 0.35; }
+  @keyframes wave { from { height: 12px; } to { height: 52px; } }
+
+  .sub-overlay {
+    position: absolute;
+    left: 50%;
+    bottom: 11%;
+    transform: translateX(-50%);
+    max-width: 88%;
+    text-align: center;
+    padding: 5px 12px;
+    border-radius: 6px;
+    background: rgba(0, 0, 0, 0.74);
+    color: #fff;
+    font-size: 18px;
+    line-height: 1.35;
+    pointer-events: none;
+    white-space: pre-line;
+  }
+  .sub-overlay.no-box { background: transparent; text-shadow: 0 2px 6px rgba(0, 0, 0, 0.95); }
+
+  .transport-bar {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 10px 12px;
+    border-radius: var(--radius-md);
+    background: var(--surface);
+    border: 1px solid var(--border);
+  }
+  .transport-scrub { flex: 1; accent-color: var(--accent); }
+  .timecode { font-family: var(--font-mono); font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+
+  .style-card {
+    padding: 13px 14px;
+    border-radius: var(--radius-md);
+    background: var(--surface);
+    border: 1px solid var(--border);
+    display: grid;
+    gap: 10px;
+  }
+  .style-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+
+  /* Right: Fast Cue Editor */
+  .cue-pane {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    background: var(--bg);
+  }
+  .cue-toolbar {
+    padding: 10px 14px;
+    border-bottom: 1px solid var(--border);
+    background: var(--bg-elevated);
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+    flex: none;
+  }
+  .toggle-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 5px 10px;
+    border-radius: 99px;
+    border: 1px solid var(--border);
+    background: var(--surface);
+    color: var(--muted);
+    font-size: 11.5px;
+    font-weight: 650;
+  }
+  .toggle-pill.active {
+    border-color: var(--accent);
+    background: var(--accent-soft);
+    color: var(--accent);
+  }
+
+  .cue-list {
+    flex: 1;
+    overflow-y: auto;
+    padding: 12px 14px;
+    display: grid;
+    gap: 10px;
+    align-content: start;
+  }
+  .cue-card {
+    padding: 12px;
+    border-radius: var(--radius-md);
+    background: var(--surface);
+    border: 1px solid var(--border);
+    display: grid;
+    grid-template-columns: 34px 128px minmax(0, 1fr) auto;
+    gap: 10px;
+    align-items: start;
+    transition: border-color 0.14s, background 0.14s;
+  }
+  .cue-card.active {
+    border-color: var(--accent);
+    background: color-mix(in srgb, var(--accent) 6%, var(--surface));
+  }
+  .cue-card.invalid { border-color: var(--danger); }
+
+  .cue-play-col { display: grid; gap: 6px; justify-items: center; }
+  .cue-idx { font-size: 11.5px; font-weight: 700; color: var(--muted); }
+  .play-cue-btn {
+    width: 30px;
+    height: 30px;
+    border-radius: 8px;
+    border: 1px solid var(--border);
+    background: var(--bg-elevated);
+    color: var(--text);
+    display: grid;
+    place-items: center;
+    font-size: 11px;
+  }
+  .play-cue-btn:hover { border-color: var(--accent); color: var(--accent); }
+
+  .cue-times { display: grid; gap: 5px; }
+  .cue-times input {
+    width: 100%;
+    padding: 5px 7px;
+    border-radius: 6px;
+    border: 1px solid var(--border);
+    background: var(--bg-elevated);
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+  }
+  .cue-times input.bad { border-color: var(--danger); background: var(--danger-soft); }
+  .time-err { font-size: 10.5px; color: var(--danger); }
+
+  .cue-text-col { display: grid; gap: 6px; }
+  .cue-text-col textarea {
+    width: 100%;
+    min-height: 58px;
+    padding: 8px 10px;
+    border-radius: 8px;
+    border: 1px solid var(--border);
+    background: var(--bg-elevated);
+    resize: vertical;
+    line-height: 1.45;
+  }
+  .cue-meta { display: flex; gap: 8px; align-items: center; font-size: 11px; color: var(--muted); }
+  .cps-ok { color: var(--success); }
+  .cps-warn { color: var(--warning); font-weight: 650; }
+
+  .cue-actions { display: grid; gap: 5px; }
+
+  /* Modal (Non-blocking replacement for window.confirm) */
+  .modal-backdrop {
+    position: fixed;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.56);
+    backdrop-filter: blur(3px);
+    display: grid;
+    place-items: center;
+    z-index: 60;
+  }
+  .modal {
+    width: min(440px, calc(100% - 28px));
+    padding: 22px;
+    border-radius: var(--radius-lg);
+    background: var(--surface);
+    border: 1px solid var(--border);
+    box-shadow: var(--shadow-lg);
+    display: grid;
+    gap: 14px;
+  }
+  .modal h3 { margin: 0; font-size: 16px; }
+  .modal p { margin: 0; font-size: 13px; color: var(--muted); }
+  .modal-actions { display: flex; justify-content: flex-end; gap: 8px; }
+
+  /* Toast */
+  .toast {
+    position: fixed;
+    right: 20px;
+    bottom: 68px;
+    padding: 10px 14px;
+    border-radius: 10px;
+    background: var(--surface);
+    border: 1px solid var(--border-strong);
+    box-shadow: var(--shadow-lg);
+    font-size: 12.5px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    opacity: 0;
+    transform: translateY(8px);
+    pointer-events: none;
+    transition: opacity 0.2s, transform 0.2s;
+    z-index: 70;
+  }
+  .toast.show { opacity: 1; transform: translateY(0); }
+
+  @media (max-width: 960px) {
+    .shell { grid-template-columns: 68px minmax(0, 1fr); }
+    .brand-copy, .rail-label, .nav-btn-label, .nav-pill, .rail-footer { display: none; }
+    .nav-btn { justify-content: center; padding: 10px; }
+    .editor-layout { grid-template-columns: 1fr; overflow-y: auto; }
+    .essentials-row { grid-template-columns: 1fr; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
+  }
+</style>
+</head>
+<body>
+<div class="shell">
+  <!-- ======================== LEFT RAIL (HUB SHELL) ======================== -->
+  <aside class="rail">
+    <div class="brand">
+      <div class="brand-mark">TH</div>
+      <div class="brand-copy">
+        <div class="brand-title">Tools Hub</div>
+        <div class="brand-sub" data-i18n="brand_sub">Local-first workspace</div>
+      </div>
+    </div>
+
+    <div class="rail-section">
+      <div class="rail-label" data-i18n="sec_hub">Hub</div>
+      <button class="nav-btn" data-view="hub-overview">
+        <span class="nav-indicator"></span>
+        <span>⌂</span>
+        <span class="nav-btn-label" data-i18n="nav_overview">ภาพรวม</span>
+      </button>
+      <button class="nav-btn" data-view="hub-updates">
+        <span class="nav-indicator"></span>
+        <span>⇣</span>
+        <span class="nav-btn-label" data-i18n="nav_updates">ปลั๊กอิน & อัปเดต</span>
+        <span class="nav-pill">2</span>
+      </button>
+      <button class="nav-btn" data-view="hub-settings">
+        <span class="nav-indicator"></span>
+        <span>⚙</span>
+        <span class="nav-btn-label" data-i18n="nav_settings">ตั้งค่า & พื้นที่เก็บ</span>
+      </button>
+    </div>
+
+    <div class="rail-section">
+      <div class="rail-label" data-i18n="sec_tools">เครื่องมือที่เปิดอยู่ (Keep-Alive)</div>
+      <button class="nav-btn active" data-view="tool-freesrt">
+        <span class="nav-indicator"></span>
+        <span class="tool-badge-icon srt">SRT</span>
+        <span class="nav-btn-label">FreeSRT</span>
+        <span class="nav-pill live" id="rail-srt-badge" data-i18n="badge_ready">พร้อม</span>
+      </button>
+      <button class="nav-btn" data-view="tool-img">
+        <span class="nav-indicator"></span>
+        <span class="tool-badge-icon img">IMG</span>
+        <span class="nav-btn-label">Image Tools</span>
+      </button>
+    </div>
+
+    <div class="rail-footer">
+      <div class="server-status">
+        <span><span class="status-dot"></span>Waitress :5050</span>
+        <span style="color:var(--muted)">Tray ON</span>
+      </div>
+      <div class="rail-footer-actions">
+        <button class="btn btn-ghost btn-sm" id="btn-hub-restart" data-i18n="btn_restart">รีสตาร์ต</button>
+        <button class="btn btn-danger-soft btn-sm" id="btn-hub-quit" data-i18n="btn_quit">ปิด Hub</button>
+      </div>
+    </div>
+  </aside>
+
+  <!-- ======================== MAIN WORKSPACE ======================== -->
+  <div class="workspace">
+    <header class="topbar">
+      <div class="topbar-left">
+        <span class="crumb">Tools Hub / <strong id="topbar-crumb">FreeSRT</strong></span>
+        <span class="proto-badge" data-i18n="proto_badge">Interactive Prototype</span>
+      </div>
+      <div class="topbar-right">
+        <div class="segmented" role="group" aria-label="Language">
+          <button data-set-lang="th" class="active">ไทย</button>
+          <button data-set-lang="en">EN</button>
+        </div>
+        <div class="segmented" role="group" aria-label="Theme">
+          <button data-set-theme="dark" class="active">☾ Dark</button>
+          <button data-set-theme="light">☀ Light</button>
+        </div>
+      </div>
+    </header>
+
+    <div class="view-host">
+      <!-- ==================== VIEW 1: FREESRT (DEFAULT OPEN) ==================== -->
+      <section class="view-pane no-pad" id="view-tool-freesrt">
+        <div class="srt-shell">
+          <div class="srt-header">
+            <div class="srt-brand">
+              <span class="tool-badge-icon srt" style="width:30px;height:30px;font-size:12px">SRT</span>
+              <div>
+                <div class="srt-brand-name">Free<span>SRT</span></div>
+              </div>
+              <span class="tag ok" id="srt-compute-pill">CPU • 8 cores</span>
+              <span class="tag" id="srt-save-pill" hidden>● บันทึกแล้ว</span>
+            </div>
+
+            <div class="srt-header-actions">
+              <!-- Setup mode quick button to return to editor if session exists -->
+              <button class="btn btn-ghost btn-sm" id="btn-back-to-editor" hidden data-i18n="btn_back_editor">
+                ← กลับไปยังตัวแก้ไข (podcast_ep14.mp4)
+              </button>
+
+              <!-- Editor mode actions -->
+              <button class="btn btn-ghost btn-sm srt-ed-only" id="btn-open-new-file" hidden data-i18n="btn_new_file">
+                + เปิดไฟล์ใหม่
+              </button>
+              <button class="btn btn-ghost btn-sm srt-ed-only" id="btn-export-srt" hidden>
+                ↓ podcast_ep14.srt
+              </button>
+              <button class="btn btn-ghost btn-sm srt-ed-only" id="btn-export-txt" hidden>
+                ↓ .TXT
+              </button>
+              <button class="btn btn-accent btn-sm srt-ed-only" id="btn-burn-video" hidden data-i18n="btn_burn">
+                🎬 สร้างวิดีโอพร้อมซับ
+              </button>
+            </div>
+          </div>
+
+          <!-- ---------- FREESRT SUB-VIEW A: SETUP ---------- -->
+          <div class="srt-setup-scroll" id="srt-setup-view">
+            <div class="srt-setup-wrap">
+              <!-- Opt-in GPU Acceleration Banner (Supports both Vulkan ~24 MB & CUDA ~266 MB) -->
+              <div class="gpu-banner" id="gpu-banner">
+                <div class="gpu-banner-copy">
+                  <div class="gpu-badge">GPU</div>
+                  <div>
+                    <strong data-i18n="gpu_title">ตรวจพบการ์ดจอที่รองรับ GPU — เร่งความเร็วถอดเสียงได้ 5–10 เท่า</strong>
+                    <span id="gpu-banner-sub" data-i18n="gpu_sub">รองรับทั้ง Vulkan (~24 MB • AMD / Intel / NVIDIA) และ CUDA (~266 MB • NVIDIA) — กดเลือกเมื่อคุณพร้อม</span>
+                  </div>
+                </div>
+                <div class="gpu-banner-actions" id="gpu-banner-actions">
+                  <button class="btn btn-primary btn-sm" id="btn-download-vulkan" data-i18n="btn_dl_vulkan">ดาวน์โหลด Vulkan (24 MB)</button>
+                  <button class="btn btn-ghost btn-sm" id="btn-download-cuda" data-i18n="btn_dl_cuda">ดาวน์โหลด CUDA (266 MB)</button>
+                  <button class="btn btn-ghost btn-sm" id="btn-keep-cpu" data-i18n="btn_keep_cpu">ใช้ CPU ต่อไป</button>
+                </div>
+              </div>
+
+              <!-- Focused Dropzone + Essentials Card -->
+              <div class="dropzone-card">
+                <div class="dropzone" id="srt-dropzone">
+                  <div class="dropzone-icon">🎙</div>
+                  <h2 data-i18n="drop_title">เลือกวิดีโอหรือไฟล์เสียงเพื่อสร้างซับไตเติล</h2>
+                  <p data-i18n="drop_sub">รองรับ MP4, MKV, MOV, MP3, WAV, M4A • ประมวลผลออฟไลน์ 100% บนเครื่องของคุณ</p>
+                  <div class="dropzone-actions">
+                    <button class="btn btn-accent btn-lg" id="btn-pick-media" data-i18n="btn_pick_media">
+                      เลือกไฟล์จากเครื่อง
+                    </button>
+                    <button class="btn btn-ghost btn-lg" id="btn-import-srt" data-i18n="btn_import_srt">
+                      เปิดไฟล์ .SRT ที่มีอยู่แล้ว
+                    </button>
+                  </div>
+                </div>
+
+                <!-- Selected file summary -->
+                <div class="selected-file-pill" id="selected-file-pill" hidden>
+                  <div>
+                    <strong id="selected-file-name">podcast_ep14.mp4</strong>
+                    <span id="selected-file-meta"> • 412 MB • วิดีโอ 18:24 • เสียง 48kHz</span>
+                  </div>
+                  <button class="btn btn-ghost btn-sm" id="btn-clear-file" data-i18n="btn_change">เปลี่ยนไฟล์</button>
+                </div>
+
+                <!-- Smart Defaults (Only 2 essentials visible) -->
+                <div class="essentials-row">
+                  <div class="field">
+                    <label data-i18n="lbl_model">โมเดลถอดเสียง</label>
+                    <select id="sel-model">
+                      <option value="turbo">Large-v3-Turbo (แนะนำ • เร็วและแม่นยำ • พร้อมใช้)</option>
+                      <option value="medium">Medium (ประหยัดแรม • พร้อมใช้)</option>
+                      <option value="large">Large-v3 (แม่นยำสูงสุด • ยังไม่ได้โหลด 3.1 GB)</option>
+                    </select>
+                  </div>
+                  <div class="field">
+                    <label data-i18n="lbl_lang">ภาษาในเสียง</label>
+                    <select id="sel-lang">
+                      <option value="th">ภาษาไทย (Thai)</option>
+                      <option value="auto">ตรวจจับอัตโนมัติ (Auto)</option>
+                      <option value="en">English</option>
+                      <option value="ja">日本語</option>
+                    </select>
+                  </div>
+                  <button class="btn btn-ghost" id="btn-toggle-adv" aria-expanded="false" data-i18n="btn_adv">
+                    ตั้งค่าเพิ่มเติม ▾
+                  </button>
+                </div>
+
+                <!-- Collapsible Progressive-Disclosure Drawer -->
+                <div class="advanced-drawer" id="adv-drawer" hidden>
+                  <div class="advanced-tabs">
+                    <button class="advanced-tab active" data-adv-tab="models" data-i18n="tab_models">โมเดล & พื้นที่เก็บ (4.7 GB)</button>
+                    <button class="advanced-tab" data-adv-tab="glossary" data-i18n="tab_glossary">คำศัพท์เฉพาะ (Glossary)</button>
+                    <button class="advanced-tab" data-adv-tab="compute" data-i18n="tab_compute">ฮาร์ดแวร์ (Compute)</button>
+                  </div>
+
+                  <div class="advanced-body" id="adv-tab-models">
+                    <div class="storage-row">
+                      <div>
+                        <strong>Large-v3-Turbo</strong>
+                        <small>1.62 GB • ggml-large-v3-turbo.bin • ใช้งานล่าสุดวันนี้</small>
+                      </div>
+                      <button class="btn btn-danger-soft btn-sm" data-delete-item="Large-v3-Turbo (1.62 GB)">ลบไฟล์</button>
+                    </div>
+                    <div class="storage-row">
+                      <div>
+                        <strong>Medium</strong>
+                        <small>1.53 GB • ggml-medium.bin • ไม่ได้ใช้ 30 วัน</small>
+                      </div>
+                      <button class="btn btn-danger-soft btn-sm" data-delete-item="Medium (1.53 GB)">ลบไฟล์</button>
+                    </div>
+                    <div class="storage-row">
+                      <div>
+                        <strong data-i18n="lbl_old_outputs">ไฟล์วิดีโอที่เรนเดอร์เก่า (outputs/free_srt)</strong>
+                        <small>1.55 GB • 4 ไฟล์เก่ากว่า 7 วัน</small>
+                      </div>
+                      <button class="btn btn-ghost btn-sm" data-delete-item="4 old rendered videos (1.55 GB)">ล้างแคชเก่า</button>
+                    </div>
+                  </div>
+
+                  <div class="advanced-body" id="adv-tab-glossary" hidden>
+                    <div class="field">
+                      <label data-i18n="lbl_glossary_hint">คำเฉพาะ ชื่อแบรนด์ หรือชื่อคน (รองรับภาษาไทยเต็มรูปแบบบน Windows แล้ว)</label>
+                      <input type="text" value="Tools Hub, FreeSRT, คุณก้อง, กรุงเทพมหานคร">
+                    </div>
+                  </div>
+
+                  <div class="advanced-body" id="adv-tab-compute" hidden>
+                    <div class="storage-row">
+                      <div>
+                        <strong>โหมดประมวลผลปัจจุบัน</strong>
+                        <small id="adv-compute-desc">CPU (8 physical cores • อัตโนมัติเพื่อลดคอขวด SMT)</small>
+                      </div>
+                      <span class="tag ok" id="adv-compute-tag">CPU Ready</span>
+                    </div>
+                    <div class="storage-row">
+                      <div>
+                        <strong>Vulkan Runtime (AMD / Intel / NVIDIA)</strong>
+                        <small>ประมาณ 24 MB • เร่งด้วย GPU ข้ามค่าย</small>
+                      </div>
+                      <button class="btn btn-primary btn-sm" id="adv-btn-vulkan">ติดตั้ง / ใช้ Vulkan</button>
+                    </div>
+                    <div class="storage-row">
+                      <div>
+                        <strong>NVIDIA CUDA Runtime</strong>
+                        <small>ประมาณ 266 MB • เร่งสูงสุดสำหรับการ์ดจอ NVIDIA</small>
+                      </div>
+                      <button class="btn btn-ghost btn-sm" id="adv-btn-cuda">ติดตั้ง / ใช้ CUDA</button>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- Primary Start CTA -->
+                <div style="display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap; padding-top:4px;">
+                  <span style="font-size:12px; color:var(--muted)" data-i18n="hint_switch">
+                    เคล็ดลับ: ระหว่างถอดเสียง คุณสามารถสลับไปหน้า Tools Hub หรือ Image Tools ได้โดยงานไม่หาย
+                  </span>
+                  <button class="btn btn-accent btn-lg" id="btn-start-transcribe" data-i18n="btn_start">
+                    ▶ เริ่มถอดเสียง
+                  </button>
+                </div>
+              </div>
+
+              <!-- Live Multi-Stage Progress Card (No 0% flicker!) -->
+              <div class="job-card" id="srt-job-card" hidden>
+                <div style="display:flex; justify-content:space-between; align-items:center; gap:10px;">
+                  <div>
+                    <strong id="job-stage-title">กำลังถอดเสียงด้วย Whisper...</strong>
+                    <div style="font-size:12px; color:var(--muted)" id="job-stage-eta">เหลือเวลาประมาณ 00:14 • podcast_ep14.mp4</div>
+                  </div>
+                  <div style="display:flex; align-items:center; gap:10px;">
+                    <strong style="font-variant-numeric:tabular-nums; font-size:16px;" id="job-pct-label">0%</strong>
+                    <button class="btn btn-danger-soft btn-sm" id="btn-cancel-job" data-i18n="btn_cancel">ยกเลิก</button>
+                  </div>
+                </div>
+                <div class="progress-track"><div class="progress-fill" id="job-progress-fill" style="width:0%"></div></div>
+                <div class="job-stages">
+                  <span class="stage-chip" id="st-preflight">1. ตรวจสอบไฟล์</span>
+                  <span class="stage-chip" id="st-audio">2. แยกเสียง 16kHz</span>
+                  <span class="stage-chip" id="st-whisper">3. ถอดเสียง Whisper</span>
+                  <span class="stage-chip" id="st-segment">4. ตัดคำภาษาไทย</span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- ---------- FREESRT SUB-VIEW B: STUDIO EDITOR ---------- -->
+          <div class="editor-layout" id="srt-editor-view" hidden>
+            <!-- Left Pane: Preview + Overlay + Style -->
+            <div class="preview-pane">
+              <div class="video-stage paused" id="video-stage">
+                <div class="video-mock-wave" aria-hidden="true">
+                  <span style="animation-delay:.0s"></span><span style="animation-delay:.12s"></span>
+                  <span style="animation-delay:.24s"></span><span style="animation-delay:.36s"></span>
+                  <span style="animation-delay:.48s"></span><span style="animation-delay:.2s"></span>
+                  <span style="animation-delay:.35s"></span><span style="animation-delay:.1s"></span>
+                  <span style="animation-delay:.4s"></span><span style="animation-delay:.28s"></span>
+                </div>
+                <div class="sub-overlay" id="live-overlay">สวัสดีครับทุกคน ยินดีต้อนรับสู่ Tools Hub เวอร์ชันใหม่</div>
+              </div>
+
+              <div class="transport-bar">
+                <button class="btn btn-accent btn-sm" id="btn-play-toggle">▶ Play</button>
+                <input type="range" class="transport-scrub" id="media-scrub" min="0" max="24000" value="1200">
+                <span class="timecode" id="media-timecode">00:01.2 / 00:24.0</span>
+              </div>
+
+              <div class="style-card">
+                <div style="display:flex; justify-content:space-between; align-items:center;">
+                  <strong style="font-size:13px;" data-i18n="style_title">รูปแบบซับไตเติล (Live Preview)</strong>
+                  <label style="display:flex; align-items:center; gap:6px; font-size:12px; color:var(--muted); cursor:pointer;">
+                    <input type="checkbox" id="chk-sub-box" checked> <span data-i18n="style_box">พื้นหลังกล่องดำ</span>
+                  </label>
+                </div>
+                <div class="style-grid">
+                  <div class="field">
+                    <label data-i18n="style_size">ขนาดตัวอักษร</label>
+                    <input type="range" id="rng-sub-size" min="14" max="28" value="18">
+                  </div>
+                  <div class="field">
+                    <label data-i18n="style_pos">ตำแหน่ง</label>
+                    <select id="sel-sub-pos">
+                      <option value="11%">ด้านล่าง (Bottom)</option>
+                      <option value="44%">กึ่งกลาง (Middle)</option>
+                      <option value="76%">ด้านบน (Top)</option>
+                    </select>
+                  </div>
+                </div>
+              </div>
+
+              <div style="font-size:11.5px; color:var(--muted); padding:2px 4px;">
+                ✓ รองรับพรีวิวไฟล์เสียงจากเครื่องแล้ว • ✓ ไม่เขียน disk 4×/วินาทีขณะเล่น • ✓ ใช้ไฟล์ต้นฉบับเดิมตอนฝังซับ (ไม่ต้องอัปโหลดซ้ำ)
+              </div>
+            </div>
+
+            <!-- Right Pane: Fast Cue List -->
+            <div class="cue-pane">
+              <div class="cue-toolbar">
+                <button class="btn btn-ghost btn-sm" id="btn-undo" title="Undo cue change">↶ Undo</button>
+                <button class="toggle-pill active" id="btn-follow-play" data-i18n="btn_follow">
+                  ◎ ติดตามการเล่น (Follow)
+                </button>
+                <button class="toggle-pill" id="btn-filter-warn" data-i18n="btn_warn_filter">
+                  ⚠ แจ้งเตือน (1)
+                </button>
+                <button class="btn btn-ghost btn-sm" id="btn-add-cue" style="margin-left:auto;">+ เพิ่มบรรทัด</button>
+              </div>
+
+              <div class="cue-list" id="cue-list"></div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== VIEW 2: HUB OVERVIEW ==================== -->
+      <section class="view-pane" id="view-hub-overview" hidden>
+        <div class="hub-container">
+          <div class="hub-hero">
+            <div>
+              <h1 data-i18n="hub_title">เครื่องมือทั้งหมดของคุณ</h1>
+              <p data-i18n="hub_desc">เปิดใช้งานหลายเครื่องมือพร้อมกันได้โดยไม่เสียสถานะงานเดิม — แถบงานเบื้องหลังด้านล่างจะติดตามทุกงานให้ตลอดเวลา</p>
+            </div>
+            <input class="search-input" id="hub-search" placeholder="ค้นหาชื่อ, คำอธิบาย, แท็ก...">
+          </div>
+
+          <div class="card">
+            <div class="card-head">
+              <span class="card-title" data-i18n="installed_tools">เครื่องมือที่ติดตั้งแล้ว</span>
+              <span style="font-size:12px; color:var(--muted)">2 plugins • Keep-Alive enabled</span>
+            </div>
+            <div class="tool-grid" id="hub-tool-grid">
+              <div class="tool-card" data-search="freesrt subtitle whisper audio video ถอดเสียง ซับไตเติล">
+                <div class="tool-card-top">
+                  <div class="tool-card-icon srt">SRT</div>
+                  <div>
+                    <div class="tool-card-name">FreeSRT</div>
+                    <div class="tool-card-desc">ถอดเสียงวิดีโอ/เสียงเป็นซับไตเติล .SRT ออฟไลน์ด้วย Whisper พร้อมตัวแก้ไขและฝังซับ</div>
+                  </div>
+                </div>
+                <div class="tag-row">
+                  <span class="tag ok">v4.4.0 • พร้อมใช้</span>
+                  <span class="tag">Whisper</span>
+                  <span class="tag">Keep-Alive</span>
+                </div>
+                <div class="tool-card-foot">
+                  <span style="font-size:11.5px; color:var(--muted)">/srt/</span>
+                  <button class="btn btn-accent btn-sm" data-open-view="tool-freesrt" data-i18n="btn_open">เปิดใช้งาน</button>
+                </div>
+              </div>
+
+              <div class="tool-card" data-search="image universal tools remove background resize convert ลบพื้นหลัง รูปภาพ">
+                <div class="tool-card-top">
+                  <div class="tool-card-icon img">IMG</div>
+                  <div>
+                    <div class="tool-card-name">Image Universal Tools</div>
+                    <div class="tool-card-desc">ลบพื้นหลัง ปรับขนาด แปลงไฟล์ภาพแบบชุดออฟไลน์ด้วย ONNX Runtime</div>
+                  </div>
+                </div>
+                <div class="tag-row">
+                  <span class="tag ok">v1.2.0 • พร้อมใช้</span>
+                  <span class="tag">ONNX</span>
+                </div>
+                <div class="tool-card-foot">
+                  <span style="font-size:11.5px; color:var(--muted)">/image-tools/</span>
+                  <button class="btn btn-ghost btn-sm" data-open-view="tool-img" data-i18n="btn_open">เปิดใช้งาน</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== VIEW 3: HUB UPDATES & PLUGINS ==================== -->
+      <section class="view-pane" id="view-hub-updates" hidden>
+        <div class="hub-container">
+          <div class="hub-hero">
+            <div>
+              <h1 data-i18n="upd_title">ติดตั้ง & อัปเดตปลั๊กอิน</h1>
+              <p data-i18n="upd_desc">อัปเกรดปลั๊กอินบน Windows ได้อย่างปลอดภัยด้วยระบบ Staged Install (.pending) แม้ DLL จะถูกใช้งานอยู่</p>
+            </div>
+          </div>
+          <div class="card">
+            <div class="card-head">
+              <span class="card-title">ติดตั้งจากไฟล์ .ZIP</span>
+              <span class="tag ok">XHR Progress Bar • Safe Windows Swap</span>
+            </div>
+            <div class="card-body" style="display:grid; gap:14px;">
+              <div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap;">
+                <button class="btn btn-accent" id="btn-sim-zip">จำลองการติดตั้งปลั๊กอิน .ZIP (850 MB)</button>
+                <span id="zip-status" style="font-size:12.5px; color:var(--muted)">พร้อมอัปโหลดเข้าไดรฟ์เดียวกับ Hub (ไม่กินพื้นที่ C:\Temp)</span>
+              </div>
+              <div class="progress-track" id="zip-track" hidden><div class="progress-fill" id="zip-fill" style="width:0%"></div></div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== VIEW 4: HUB SETTINGS & STORAGE ==================== -->
+      <section class="view-pane" id="view-hub-settings" hidden>
+        <div class="hub-container">
+          <div class="hub-hero">
+            <div>
+              <h1 data-i18n="set_title">ตั้งค่า & พื้นที่จัดเก็บ</h1>
+              <p data-i18n="set_desc">จัดการพื้นที่โมเดล ไฟล์ชั่วคราว ดู Log และควบคุมการทำงานของ Tools Hub</p>
+            </div>
+          </div>
+          <div class="card">
+            <div class="card-head"><span class="card-title">พื้นที่ใช้งานรวม (5.4 GB)</span></div>
+            <div class="card-body" style="display:grid; gap:10px;">
+              <div class="storage-row">
+                <div><strong>FreeSRT — Models & GPU Runtime</strong><small>3.41 GB • models/ & gpu-runtimes/</small></div>
+                <button class="btn btn-ghost btn-sm" data-open-view="tool-freesrt">จัดการใน FreeSRT</button>
+              </div>
+              <div class="storage-row">
+                <div><strong>FreeSRT — Rendered Outputs</strong><small>1.55 GB • outputs/free_srt/</small></div>
+                <button class="btn btn-danger-soft btn-sm" data-delete-item="outputs/free_srt/ (1.55 GB)">ล้างไฟล์เก่า</button>
+              </div>
+              <div class="storage-row">
+                <div><strong>Image Universal Tools — ONNX Models</strong><small>440 MB • models/image_universal_tools/</small></div>
+                <span class="tag">ปกติ</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== VIEW 5: IMAGE TOOLS PLACEHOLDER ==================== -->
+      <section class="view-pane" id="view-tool-img" hidden>
+        <div class="hub-container">
+          <div class="card">
+            <div class="card-head">
+              <span class="card-title">Image Universal Tools (Keep-Alive Iframe Slot)</span>
+              <span class="tag ok">Theme Synced</span>
+            </div>
+            <div class="card-body">
+              <p style="margin:0 0 12px; color:var(--muted);">
+                หน้านี้จำลองปลั๊กอินอื่นที่เปิดควบคู่กัน — ลองเริ่มถอดเสียงใน <strong>FreeSRT</strong> แล้วสลับมาหน้านี้ จะเห็นแถบ <strong>Background Task Bar</strong> ด้านล่างทำงานต่อเนื่อง และเมื่อสลับกลับไป FreeSRT สถานะและข้อความที่แก้ค้างไว้จะอยู่ครบ 100%
+              </p>
+              <button class="btn btn-accent" data-open-view="tool-freesrt">← สลับกลับไป FreeSRT</button>
+            </div>
+          </div>
+        </div>
+      </section>
+    </div>
+  </div>
+
+  <!-- ======================== GLOBAL BACKGROUND TASK BAR ======================== -->
+  <div class="task-bar" id="global-task-bar" hidden>
+    <div class="task-bar-info">
+      <span class="tool-badge-icon srt">SRT</span>
+      <div class="task-bar-meta">
+        <div class="task-bar-title">
+          <span id="gtb-title">FreeSRT • กำลังถอดเสียง podcast_ep14.mp4</span>
+        </div>
+        <div class="task-bar-sub" id="gtb-sub">ขั้นตอนที่ 3/4: Whisper Turbo (GPU) • เหลือ ~00:12</div>
+      </div>
+    </div>
+    <div class="task-bar-progress">
+      <div class="task-bar-pct"><span id="gtb-stage">Transcribing</span><strong id="gtb-pct">42%</strong></div>
+      <div class="progress-track"><div class="progress-fill" id="gtb-fill" style="width:42%"></div></div>
+    </div>
+    <button class="btn btn-ghost btn-sm" id="gtb-open">เปิดดู</button>
+    <button class="btn btn-danger-soft btn-sm" id="gtb-cancel">ยกเลิก</button>
+  </div>
+</div>
+
+<!-- ======================== NON-BLOCKING CONFIRM MODAL ======================== -->
+<div class="modal-backdrop" id="confirm-modal" hidden>
+  <div class="modal" role="dialog" aria-modal="true">
+    <h3 id="modal-title">ยังไม่ได้บันทึกการแก้ไข</h3>
+    <p id="modal-body">คุณมีการแก้ไขซับไตเติลที่ยังไม่ได้บันทึก ต้องการบันทึกก่อนกลับหน้าเลือกไฟล์หรือไม่?</p>
+    <div class="modal-actions">
+      <button class="btn btn-ghost" id="modal-cancel">อยู่หน้าเดิม</button>
+      <button class="btn btn-danger-soft" id="modal-discard">ไม่บันทึก & กลับ</button>
+      <button class="btn btn-accent" id="modal-confirm">บันทึก & กลับ</button>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script>
+  // =========================================================================
+  // INTERACTIVE PROTOTYPE STATE & LOGIC
+  // =========================================================================
+  const state = {
+    view: "tool-freesrt",
+    srtMode: "setup", // "setup" | "editor"
+    theme: "dark",
+    lang: "th",
+    hasFile: false,
+    hasSession: false,
+    dirty: false,
+    gpuReady: false,
+    jobRunning: false,
+    jobTimer: null,
+    jobPct: 0,
+    playing: false,
+    playTimer: null,
+    currentMs: 1200,
+    followPlay: true,
+    filterWarn: false,
+    cues: [
+      { id: 1, start: "00:00:00,400", end: "00:00:04,200", startMs: 400, endMs: 4200, text: "สวัสดีครับทุกคน ยินดีต้อนรับสู่ Tools Hub เวอร์ชันใหม่" },
+      { id: 2, start: "00:00:04,500", end: "00:00:09,100", startMs: 4500, endMs: 9100, text: "วันนี้เราจะมาดูการปรับปรุง FreeSRT ให้ใช้งานง่ายและเร็วขึ้นมาก" },
+      { id: 3, start: "00:00:09,400", end: "00:00:11,600", startMs: 9400, endMs: 11600, text: "ข้อความบรรทัดนี้ยาวเกินไปหน่อยเพื่อให้เห็นระบบแจ้งเตือน CPS อัตโนมัติแบบไม่ต้องรีบิลด์หน้าจอทั้งหมด" },
+      { id: 4, start: "00:00:12,000", end: "00:00:17,500", startMs: 12000, endMs: 17500, text: "คุณสามารถกด Tab ข้ามบรรทัดหรือใช้ Ctrl+Z ในช่องพิมพ์ได้ตามปกติโดยไม่หลุดโฟกัส" },
+      { id: 5, start: "00:00:18,000", end: "00:00:23,500", startMs: 18000, endMs: 23500, text: "และเมื่อสลับไปหน้า Tools Hub งานที่กำลังถอดเสียงจะยังทำงานอยู่ต่อเนื่อง" },
+    ],
+    undoStack: [],
+  };
+
+  const I18N = {
+    th: {
+      brand_sub: "เวิร์กสเปซออฟไลน์บนเครื่อง",
+      sec_hub: "ฮับหลัก",
+      sec_tools: "เครื่องมือที่เปิดอยู่ (Keep-Alive)",
+      nav_overview: "ภาพรวม",
+      nav_updates: "ปลั๊กอิน & อัปเดต",
+      nav_settings: "ตั้งค่า & พื้นที่เก็บ",
+      badge_ready: "พร้อม",
+      btn_restart: "รีสตาร์ต",
+      btn_quit: "ปิด Hub",
+      proto_badge: "Interactive Prototype",
+      gpu_title: "ตรวจพบการ์ดจอที่รองรับ GPU — เร่งความเร็วถอดเสียงได้ 5–10 เท่า",
+      gpu_sub: "รองรับทั้ง Vulkan (~24 MB • AMD / Intel / NVIDIA) และ CUDA (~266 MB • NVIDIA) — กดเลือกเมื่อคุณพร้อม",
+      btn_dl_vulkan: "ดาวน์โหลด Vulkan (24 MB)",
+      btn_dl_cuda: "ดาวน์โหลด CUDA (266 MB)",
+      btn_keep_cpu: "ใช้ CPU ต่อไป",
+      drop_title: "เลือกวิดีโอหรือไฟล์เสียงเพื่อสร้างซับไตเติล",
+      drop_sub: "รองรับ MP4, MKV, MOV, MP3, WAV, M4A • ประมวลผลออฟไลน์ 100% บนเครื่องของคุณ",
+      btn_pick_media: "เลือกไฟล์จากเครื่อง",
+      btn_import_srt: "เปิดไฟล์ .SRT ที่มีอยู่แล้ว",
+      btn_change: "เปลี่ยนไฟล์",
+      lbl_model: "โมเดลถอดเสียง",
+      lbl_lang: "ภาษาในเสียง",
+      btn_adv: "ตั้งค่าเพิ่มเติม ▾",
+      btn_start: "▶ เริ่มถอดเสียง",
+      btn_cancel: "ยกเลิก",
+      btn_back_editor: "← กลับไปยังตัวแก้ไข (podcast_ep14.mp4)",
+      btn_new_file: "+ เปิดไฟล์ใหม่",
+      btn_burn: "🎬 สร้างวิดีโอพร้อมซับ",
+      hint_switch: "เคล็ดลับ: ระหว่างถอดเสียง คุณสามารถสลับไปหน้า Tools Hub หรือ Image Tools ได้โดยงานไม่หาย",
+      style_title: "รูปแบบซับไตเติล (Live Preview)",
+      style_box: "พื้นหลังกล่องดำ",
+      style_size: "ขนาดตัวอักษร",
+      style_pos: "ตำแหน่ง",
+      btn_follow: "◎ ติดตามการเล่น (Follow)",
+      btn_warn_filter: "⚠ แจ้งเตือน (1)",
+      hub_title: "เครื่องมือทั้งหมดของคุณ",
+      hub_desc: "เปิดใช้งานหลายเครื่องมือพร้อมกันได้โดยไม่เสียสถานะงานเดิม — แถบงานเบื้องหลังด้านล่างจะติดตามทุกงานให้ตลอดเวลา",
+      installed_tools: "เครื่องมือที่ติดตั้งแล้ว",
+      btn_open: "เปิดใช้งาน",
+      upd_title: "ติดตั้ง & อัปเดตปลั๊กอิน",
+      upd_desc: "อัปเกรดปลั๊กอินบน Windows ได้อย่างปลอดภัยด้วยระบบ Staged Install (.pending) แม้ DLL จะถูกใช้งานอยู่",
+      set_title: "ตั้งค่า & พื้นที่จัดเก็บ",
+      set_desc: "จัดการพื้นที่โมเดล ไฟล์ชั่วคราว ดู Log และควบคุมการทำงานของ Tools Hub",
+    },
+    en: {
+      brand_sub: "Local-first workspace",
+      sec_hub: "Hub",
+      sec_tools: "Open Tools (Keep-Alive)",
+      nav_overview: "Overview",
+      nav_updates: "Plugins & Updates",
+      nav_settings: "Settings & Storage",
+      badge_ready: "Ready",
+      btn_restart: "Restart",
+      btn_quit: "Quit Hub",
+      proto_badge: "Interactive Prototype",
+      gpu_title: "Compatible GPU detected — transcribe 5–10× faster",
+      gpu_sub: "Supports both Vulkan (~24 MB • AMD / Intel / NVIDIA) and CUDA (~266 MB • NVIDIA) — opt-in when ready",
+      btn_dl_vulkan: "Download Vulkan (24 MB)",
+      btn_dl_cuda: "Download CUDA (266 MB)",
+      btn_keep_cpu: "Keep using CPU",
+      drop_title: "Drop a video or audio file to generate subtitles",
+      drop_sub: "Supports MP4, MKV, MOV, MP3, WAV, M4A • 100% offline on your machine",
+      btn_pick_media: "Choose local file",
+      btn_import_srt: "Open existing .SRT",
+      btn_change: "Change file",
+      lbl_model: "Whisper model",
+      lbl_lang: "Spoken language",
+      btn_adv: "Advanced ▾",
+      btn_start: "▶ Start Transcription",
+      btn_cancel: "Cancel",
+      btn_back_editor: "← Back to Editor (podcast_ep14.mp4)",
+      btn_new_file: "+ Open new file",
+      btn_burn: "🎬 Burn-in Video",
+      hint_switch: "Tip: Switch to Tools Hub or Image Tools while transcribing — your job keeps running in the bar below.",
+      style_title: "Subtitle Style (Live Preview)",
+      style_box: "Dark background box",
+      style_size: "Font size",
+      style_pos: "Position",
+      btn_follow: "◎ Follow Playback",
+      btn_warn_filter: "⚠ Warnings (1)",
+      hub_title: "Your Local Tools",
+      hub_desc: "Switch between tools instantaneously without losing running jobs or unsaved edits.",
+      installed_tools: "Installed Plugins",
+      btn_open: "Open",
+      upd_title: "Install & Update Plugins",
+      upd_desc: "Safe Windows upgrades with staged .pending swaps even when plugin DLLs are loaded.",
+      set_title: "Settings & Storage",
+      set_desc: "Inspect model/output disk usage, prune old renders, and manage Tools Hub lifecycle.",
+    },
+  };
+
+  const $ = (id) => document.getElementById(id);
+  let toastTimer = null;
+  function showToast(msg) {
+    const el = $("toast");
+    el.textContent = msg;
+    el.classList.add("show");
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => el.classList.remove("show"), 2600);
+  }
+
+  // ---- View Switching (Keep-Alive!) ----
+  const CRUMBS = {
+    "hub-overview": "Overview",
+    "hub-updates": "Plugins & Updates",
+    "hub-settings": "Settings & Storage",
+    "tool-freesrt": "FreeSRT",
+    "tool-img": "Image Universal Tools",
+  };
+  function switchView(viewId) {
+    state.view = viewId;
+    document.querySelectorAll(".view-pane").forEach((p) => {
+      p.hidden = p.id !== `view-${viewId}`;
+    });
+    document.querySelectorAll(".nav-btn").forEach((b) => {
+      b.classList.toggle("active", b.dataset.view === viewId);
+    });
+    $("topbar-crumb").textContent = CRUMBS[viewId] || viewId;
+  }
+  document.querySelectorAll(".nav-btn, [data-open-view]").forEach((btn) => {
+    btn.addEventListener("click", () => switchView(btn.dataset.view || btn.dataset.openView));
+  });
+
+  // ---- Theme & Language Sync ----
+  function setTheme(theme) {
+    state.theme = theme;
+    document.documentElement.setAttribute("data-theme", theme);
+    document.querySelectorAll("[data-set-theme]").forEach((b) => b.classList.toggle("active", b.dataset.setTheme === theme));
+  }
+  function setLang(lang) {
+    state.lang = lang;
+    document.documentElement.setAttribute("data-lang", lang);
+    document.querySelectorAll("[data-set-lang]").forEach((b) => b.classList.toggle("active", b.dataset.setLang === lang));
+    const dict = I18N[lang];
+    document.querySelectorAll("[data-i18n]").forEach((el) => {
+      const key = el.dataset.i18n;
+      if (dict[key]) el.textContent = dict[key];
+    });
+  }
+  document.querySelectorAll("[data-set-theme]").forEach((b) => b.addEventListener("click", () => setTheme(b.dataset.setTheme)));
+  document.querySelectorAll("[data-set-lang]").forEach((b) => b.addEventListener("click", () => setLang(b.dataset.setLang)));
+
+  // ---- Hub Search (name + desc + tags) ----
+  $("hub-search").addEventListener("input", (e) => {
+    const q = e.target.value.trim().toLowerCase();
+    document.querySelectorAll("#hub-tool-grid .tool-card").forEach((card) => {
+      card.hidden = q && !card.dataset.search.includes(q);
+    });
+  });
+
+  // ---- Opt-in GPU Banner (Vulkan & CUDA) ----
+  $("btn-keep-cpu").addEventListener("click", () => {
+    $("gpu-banner").hidden = true;
+    showToast("ใช้ CPU ต่อไป (สามารถเลือกติดตั้ง Vulkan หรือ CUDA ได้ภายหลังใน ตั้งค่าเพิ่มเติม)");
+  });
+  function simulateGpuInstall(backend, btn) {
+    const label = backend === "vulkan" ? "Vulkan" : "CUDA";
+    const otherBtn = backend === "vulkan" ? $("btn-download-cuda") : $("btn-download-vulkan");
+    btn.disabled = true;
+    if (otherBtn) otherBtn.disabled = true;
+    $("btn-keep-cpu").hidden = true;
+    let p = 0;
+    const t = setInterval(() => {
+      p += backend === "vulkan" ? 34 : 20;
+      btn.textContent = `กำลังโหลด ${label}... ${Math.min(100, p)}%`;
+      if (p >= 100) {
+        clearInterval(t);
+        state.gpuReady = backend;
+        $("gpu-banner").hidden = true;
+        $("srt-compute-pill").textContent = `GPU • ${label} Ready`;
+        $("adv-compute-tag").textContent = `${label} Ready`;
+        $("adv-compute-desc").textContent =
+          backend === "vulkan"
+            ? "Vulkan GPU (AMD / Intel / NVIDIA • พร้อมใช้งาน)"
+            : "NVIDIA CUDA (Flash Attention -fa เปิดอัตโนมัติ)";
+        showToast(`✓ ติดตั้ง ${label} Runtime สำเร็จ — พร้อมถอดเสียงด้วย GPU แล้ว`);
+      }
+    }, 240);
+  }
+  $("btn-download-vulkan").addEventListener("click", (e) => simulateGpuInstall("vulkan", e.currentTarget));
+  $("btn-download-cuda").addEventListener("click", (e) => simulateGpuInstall("cuda", e.currentTarget));
+  $("adv-btn-vulkan").addEventListener("click", (e) => simulateGpuInstall("vulkan", e.currentTarget));
+  $("adv-btn-cuda").addEventListener("click", (e) => simulateGpuInstall("cuda", e.currentTarget));
+
+  // ---- Advanced Progressive-Disclosure Drawer ----
+  $("btn-toggle-adv").addEventListener("click", () => {
+    const drawer = $("adv-drawer");
+    const open = drawer.hidden;
+    drawer.hidden = !open;
+    $("btn-toggle-adv").setAttribute("aria-expanded", String(open));
+  });
+  document.querySelectorAll(".advanced-tab").forEach((tab) => {
+    tab.addEventListener("click", () => {
+      document.querySelectorAll(".advanced-tab").forEach((t) => t.classList.toggle("active", t === tab));
+      ["models", "glossary", "compute"].forEach((k) => {
+        $(`adv-tab-${k}`).hidden = tab.dataset.advTab !== k;
+      });
+    });
+  });
+
+  // ---- File Selection & Direct SRT Import ----
+  function selectMockFile() {
+    state.hasFile = true;
+    $("srt-dropzone").classList.add("has-file");
+    $("selected-file-pill").hidden = false;
+    showToast("เลือกไฟล์ podcast_ep14.mp4 แล้ว (ไม่ล็อกโฟลเดอร์ Windows)");
+  }
+  $("btn-pick-media").addEventListener("click", selectMockFile);
+  $("btn-clear-file").addEventListener("click", () => {
+    state.hasFile = false;
+    $("srt-dropzone").classList.remove("has-file");
+    $("selected-file-pill").hidden = true;
+  });
+  $("btn-import-srt").addEventListener("click", () => {
+    state.hasSession = true;
+    openSrtEditor();
+    showToast("เปิดไฟล์ .SRT เข้าสู่ตัวแก้ไขโดยตรงแล้ว");
+  });
+
+  // ---- Multi-Stage Transcription Simulation + Global Background Task Bar ----
+  function stopJob(cancelled) {
+    clearInterval(state.jobTimer);
+    state.jobRunning = false;
+    $("srt-job-card").hidden = true;
+    $("global-task-bar").hidden = true;
+    $("btn-start-transcribe").disabled = false;
+    const badge = $("rail-srt-badge");
+    badge.className = "nav-pill live";
+    badge.textContent = state.lang === "th" ? "พร้อม" : "Ready";
+    if (cancelled) showToast("ยกเลิกงานแล้ว — กดเริ่มใหม่ได้ทันทีโดยไม่ต้องเลือกไฟล์ซ้ำ");
+  }
+
+  $("btn-start-transcribe").addEventListener("click", () => {
+    if (!state.hasFile) selectMockFile();
+    if (state.jobRunning) return;
+    state.jobRunning = true;
+    state.jobPct = 0;
+    $("btn-start-transcribe").disabled = true;
+    $("srt-job-card").hidden = false;
+    $("global-task-bar").hidden = false;
+    const badge = $("rail-srt-badge");
+    badge.className = "nav-pill busy";
+    badge.textContent = "0%";
+
+    state.jobTimer = setInterval(() => {
+      state.jobPct = Math.min(100, state.jobPct + 8);
+      const pct = state.jobPct;
+      $("job-progress-fill").style.width = `${pct}%`;
+      $("job-pct-label").textContent = `${pct}%`;
+      $("gtb-fill").style.width = `${pct}%`;
+      $("gtb-pct").textContent = `${pct}%`;
+      badge.textContent = `${pct}%`;
+
+      const stages = [
+        { id: "st-preflight", min: 0, max: 15, label: "กำลังตรวจสอบไฟล์..." },
+        { id: "st-audio", min: 15, max: 35, label: "กำลังแยกเสียง 16kHz..." },
+        { id: "st-whisper", min: 35, max: 85, label: state.gpuReady ? `กำลังถอดเสียงด้วย Whisper (${state.gpuReady === "vulkan" ? "Vulkan" : "CUDA"})...` : "กำลังถอดเสียงด้วย Whisper (CPU)..." },
+        { id: "st-segment", min: 85, max: 100, label: "กำลังตัดคำภาษาไทย (ไม่ล็อก API)..." },
+      ];
+      stages.forEach((s) => {
+        const el = $(s.id);
+        el.className = "stage-chip" + (pct >= s.max ? " done" : pct >= s.min ? " active" : "");
+        if (pct >= s.min && pct <= s.max) {
+          $("job-stage-title").textContent = s.label;
+          $("gtb-sub").textContent = s.label;
+        }
+      });
+
+      if (pct >= 100) {
+        stopJob(false);
+        state.hasSession = true;
+        openSrtEditor();
+        showToast("✓ ถอดเสียงเสร็จสมบูรณ์! เปิด Studio Editor แล้ว");
+      }
+    }, 320);
+  });
+
+  $("btn-cancel-job").addEventListener("click", () => stopJob(true));
+  $("gtb-cancel").addEventListener("click", () => stopJob(true));
+  $("gtb-open").addEventListener("click", () => switchView("tool-freesrt"));
+
+  // ---- Studio Editor Mode ----
+  function openSrtEditor() {
+    state.srtMode = "editor";
+    $("srt-setup-view").hidden = true;
+    $("srt-editor-view").hidden = false;
+    $("btn-back-to-editor").hidden = true;
+    $("srt-save-pill").hidden = false;
+    document.querySelectorAll(".srt-ed-only").forEach((el) => (el.hidden = false));
+    renderCues();
+    updateActiveCueVisual();
+  }
+  function openSrtSetup() {
+    state.srtMode = "setup";
+    $("srt-setup-view").hidden = false;
+    $("srt-editor-view").hidden = true;
+    $("btn-back-to-editor").hidden = !state.hasSession;
+    $("srt-save-pill").hidden = true;
+    document.querySelectorAll(".srt-ed-only").forEach((el) => (el.hidden = true));
+  }
+  $("btn-back-to-editor").addEventListener("click", openSrtEditor);
+
+  function setDirty(isDirty) {
+    state.dirty = isDirty;
+    const pill = $("srt-save-pill");
+    pill.textContent = isDirty ? "● มีการแก้ไขที่ยังไม่บันทึก" : "● บันทึกแล้ว";
+    pill.className = isDirty ? "tag warn" : "tag ok";
+  }
+
+  // Non-blocking Unsaved-Changes Guard
+  $("btn-open-new-file").addEventListener("click", () => {
+    if (!state.dirty) {
+      openSrtSetup();
+      return;
+    }
+    $("confirm-modal").hidden = false;
+  });
+  $("modal-cancel").addEventListener("click", () => ($("confirm-modal").hidden = true));
+  $("modal-discard").addEventListener("click", () => {
+    $("confirm-modal").hidden = true;
+    setDirty(false);
+    openSrtSetup();
+  });
+  $("modal-confirm").addEventListener("click", () => {
+    $("confirm-modal").hidden = true;
+    setDirty(false);
+    showToast("✓ บันทึกซับไตเติลแล้ว");
+    openSrtSetup();
+  });
+
+  // ---- Fast In-Place Cue Rendering (No focus loss on edit!) ----
+  function cueCps(cue) {
+    const dur = Math.max(0.5, (cue.endMs - cue.startMs) / 1000);
+    return Math.round(cue.text.length / dur);
+  }
+  function renderCues() {
+    const list = $("cue-list");
+    list.innerHTML = "";
+    state.cues.forEach((cue, idx) => {
+      const cps = cueCps(cue);
+      const isWarn = cps > 22;
+      if (state.filterWarn && !isWarn) return;
+
+      const card = document.createElement("div");
+      card.className = "cue-card";
+      card.dataset.cueId = cue.id;
+      card.innerHTML = `
+        <div class="cue-play-col">
+          <span class="cue-idx">#${idx + 1}</span>
+          <button class="play-cue-btn" title="เล่นช่วงนี้ (Play cue)">▶</button>
+        </div>
+        <div class="cue-times">
+          <input type="text" class="t-start" value="${cue.start}" aria-label="Start time">
+          <input type="text" class="t-end" value="${cue.end}" aria-label="End time">
+          <span class="time-err" hidden>รูปแบบเวลาไม่ถูกต้อง</span>
+        </div>
+        <div class="cue-text-col">
+          <textarea>${cue.text}</textarea>
+          <div class="cue-meta">
+            <span class="${isWarn ? "cps-warn" : "cps-ok"}">${cps} ตัวอักษร/วินาที ${isWarn ? "• ยาวไปนิด" : "• กำลังดี"}</span>
+            <span>• ${((cue.endMs - cue.startMs) / 1000).toFixed(1)}s</span>
+          </div>
+        </div>
+        <div class="cue-actions">
+          <button class="btn btn-danger-soft btn-sm btn-del-cue" title="ลบ">✕</button>
+        </div>
+      `;
+
+      // Per-cue Play (cleans up previous state cleanly)
+      card.querySelector(".play-cue-btn").addEventListener("click", () => {
+        state.currentMs = cue.startMs;
+        $("media-scrub").value = state.currentMs;
+        if (!state.playing) togglePlay();
+        updateActiveCueVisual();
+      });
+
+      // Inline timestamp validation (never silently reverts!)
+      const tStart = card.querySelector(".t-start");
+      const tEnd = card.querySelector(".t-end");
+      const errEl = card.querySelector(".time-err");
+      const validateTime = (inp) => {
+        const ok = /^\d{2}:\d{2}:\d{2},\d{3}$/.test(inp.value.trim());
+        inp.classList.toggle("bad", !ok);
+        errEl.hidden = ok;
+        card.classList.toggle("invalid", !ok);
+      };
+      tStart.addEventListener("input", () => { validateTime(tStart); setDirty(true); });
+      tEnd.addEventListener("input", () => { validateTime(tEnd); setDirty(true); });
+
+      // Textarea: updates in-place WITHOUT rebuilding DOM (Tab & Ctrl+Z stay intact!)
+      const ta = card.querySelector("textarea");
+      ta.addEventListener("input", () => {
+        cue.text = ta.value;
+        setDirty(true);
+        const newCps = cueCps(cue);
+        const meta = card.querySelector(".cue-meta span:first-child");
+        meta.className = newCps > 22 ? "cps-warn" : "cps-ok";
+        meta.textContent = `${newCps} ตัวอักษร/วินาที ${newCps > 22 ? "• ยาวไปนิด" : "• กำลังดี"}`;
+        updateActiveCueVisual();
+      });
+
+      card.querySelector(".btn-del-cue").addEventListener("click", () => {
+        state.undoStack.push(JSON.parse(JSON.stringify(state.cues)));
+        state.cues = state.cues.filter((c) => c.id !== cue.id);
+        setDirty(true);
+        renderCues();
+      });
+
+      list.appendChild(card);
+    });
+    updateActiveCueVisual();
+  }
+
+  // ---- Playback & Live Overlay (zero storage/reflow overhead) ----
+  let lastActiveCueId = null;
+  function updateActiveCueVisual() {
+    const active = state.cues.find((c) => state.currentMs >= c.startMs && state.currentMs <= c.endMs);
+    $("live-overlay").textContent = active ? active.text : "";
+    $("live-overlay").hidden = !active;
+    const sec = (state.currentMs / 1000).toFixed(1).padStart(4, "0");
+    $("media-timecode").textContent = `00:${sec} / 00:24.0`;
+
+    if (active?.id !== lastActiveCueId) {
+      lastActiveCueId = active?.id || null;
+      document.querySelectorAll(".cue-card").forEach((el) => {
+        const isAct = Number(el.dataset.cueId) === lastActiveCueId;
+        el.classList.toggle("active", isAct);
+        if (isAct && state.followPlay) el.scrollIntoView({ block: "nearest", behavior: "smooth" });
+      });
+    }
+  }
+
+  function togglePlay() {
+    state.playing = !state.playing;
+    $("video-stage").classList.toggle("paused", !state.playing);
+    $("btn-play-toggle").textContent = state.playing ? "⏸ Pause" : "▶ Play";
+    clearInterval(state.playTimer);
+    if (state.playing) {
+      state.playTimer = setInterval(() => {
+        state.currentMs = (state.currentMs + 200) % 24000;
+        $("media-scrub").value = state.currentMs;
+        updateActiveCueVisual();
+      }, 200);
+    }
+  }
+  $("btn-play-toggle").addEventListener("click", togglePlay);
+  $("media-scrub").addEventListener("input", (e) => {
+    state.currentMs = Number(e.target.value);
+    updateActiveCueVisual();
+  });
+
+  // Live Subtitle Style controls
+  $("rng-sub-size").addEventListener("input", (e) => ($("live-overlay").style.fontSize = `${e.target.value}px`));
+  $("sel-sub-pos").addEventListener("change", (e) => ($("live-overlay").style.bottom = e.target.value));
+  $("chk-sub-box").addEventListener("change", (e) => $("live-overlay").classList.toggle("no-box", !e.target.checked));
+
+  // Editor toolbar actions
+  $("btn-follow-play").addEventListener("click", () => {
+    state.followPlay = !state.followPlay;
+    $("btn-follow-play").classList.toggle("active", state.followPlay);
+  });
+  $("btn-filter-warn").addEventListener("click", () => {
+    state.filterWarn = !state.filterWarn;
+    $("btn-filter-warn").classList.toggle("active", state.filterWarn);
+    renderCues();
+  });
+  $("btn-add-cue").addEventListener("click", () => {
+    state.undoStack.push(JSON.parse(JSON.stringify(state.cues)));
+    const id = Date.now();
+    state.cues.push({ id, start: "00:00:24,000", end: "00:00:27,000", startMs: 24000, endMs: 27000, text: "บรรทัดซับไตเติลใหม่..." });
+    setDirty(true);
+    renderCues();
+  });
+  $("btn-undo").addEventListener("click", () => {
+    if (!state.undoStack.length) return showToast("ไม่มีรายการให้ย้อนกลับ");
+    state.cues = state.undoStack.pop();
+    renderCues();
+    showToast("↶ ย้อนกลับรายการแล้ว");
+  });
+
+  // Exports & Burn-in
+  $("btn-export-srt").addEventListener("click", () => { setDirty(false); showToast("↓ ดาวน์โหลด podcast_ep14.srt แล้ว (ใช้ชื่อไฟล์ต้นฉบับ)"); });
+  $("btn-export-txt").addEventListener("click", () => showToast("↓ ดาวน์โหลด podcast_ep14.txt แล้ว"));
+  $("btn-burn-video").addEventListener("click", () => showToast("🎬 เริ่มฝังซับลงวิดีโอจากไฟล์ต้นฉบับเดิม (ไม่ต้องอัปโหลดซ้ำ)"));
+
+  // Delete model / cache buttons
+  document.querySelectorAll("[data-delete-item]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const row = btn.closest(".storage-row");
+      if (row) row.remove();
+      showToast(`✓ ลบ ${btn.dataset.deleteItem} เรียบร้อยแล้ว`);
+    });
+  });
+
+  // Hub ZIP install simulation
+  $("btn-sim-zip").addEventListener("click", () => {
+    $("zip-track").hidden = false;
+    let p = 0;
+    const t = setInterval(() => {
+      p += 15;
+      $("zip-fill").style.width = `${Math.min(100, p)}%`;
+      $("zip-status").textContent = p < 100 ? `กำลังอัปโหลดและตรวจสอบ... ${Math.min(100, p)}%` : "✓ เตรียมอัปเกรดแบบ Staged (.pending) แล้ว — กดรีสตาร์ตเพื่อใช้งาน";
+      if (p >= 100) clearInterval(t);
+    }, 200);
+  });
+
+  // Hub Restart / Quit
+  $("btn-hub-restart").addEventListener("click", () => showToast("↻ กำลังรีสตาร์ต Tools Hub อย่างปลอดภัย (ปิด subprocess ผ่าน Win32 Job Object)"));
+  $("btn-hub-quit").addEventListener("click", () => showToast("⏻ ปิด Tools Hub + Tray Icon เรียบร้อย"));
+</script>
+</body>
+</html>
