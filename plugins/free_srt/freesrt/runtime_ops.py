@@ -6,14 +6,24 @@ import os
 import shutil
 import subprocess
 import tempfile
+import threading
 import time
 from ctypes import wintypes
 
 from .jobs import JobCancelled, check_cancelled
-from .processes import process_options, runtime_environment, terminate_process_tree
+from .processes import assign_to_process_group, process_options, runtime_environment, terminate_process_tree
 
 WAV_BYTES_PER_SECOND = 16_000 * 2
 PREFLIGHT_MARGIN_BYTES = 512 * 1024 * 1024
+OFN_EXPLORER = 0x00080000
+OFN_FILEMUSTEXIST = 0x00001000
+OFN_NOCHANGEDIR = 0x00000008
+
+_FILE_DIALOG_LOCK = threading.Lock()
+
+
+class FileDialogBusyError(RuntimeError):
+    """Raised when a native file-selection dialog is already open."""
 
 
 def run_cancellable_probe(runtime, command, executable, cwd, timeout, job=None, text=False):
@@ -24,6 +34,7 @@ def run_cancellable_probe(runtime, command, executable, cwd, timeout, job=None, 
         return subprocess.run(command, timeout=timeout, check=False, **kwargs)
     check_cancelled(job)
     process = subprocess.Popen(command, **kwargs, **process_options())
+    assign_to_process_group(runtime, process)
     runtime.jobs.set_process(job, process)
     deadline = time.monotonic() + timeout
     try:
@@ -43,11 +54,14 @@ def run_cancellable_probe(runtime, command, executable, cwd, timeout, job=None, 
         runtime.jobs.clear_process(job, process)
 
 
-def runtime_preflight(runtime, whisper_exe=None, job=None):
-    whisper_exe = whisper_exe or runtime.WHISPER_EXE
-    checks = ((runtime.FFMPEG_EXE, "FFmpeg", ["-version"], os.path.dirname(runtime.FFMPEG_EXE) or None),
-              (runtime.FFPROBE_EXE, "ffprobe", ["-version"], os.path.dirname(runtime.FFPROBE_EXE) or None),
-              (whisper_exe, "whisper.cpp", ["-h"], runtime.APP_DIR))
+def runtime_preflight(runtime, whisper_exe=None, job=None, engine="whisper"):
+    checks = [
+        (runtime.FFMPEG_EXE, "FFmpeg", ["-version"], os.path.dirname(runtime.FFMPEG_EXE) or None),
+        (runtime.FFPROBE_EXE, "ffprobe", ["-version"], os.path.dirname(runtime.FFPROBE_EXE) or None),
+    ]
+    if engine == "whisper":
+        whisper_exe = whisper_exe or runtime.WHISPER_EXE
+        checks.append((whisper_exe, "whisper.cpp", ["-h"], runtime.APP_DIR))
     for executable, label, arguments, cwd in checks:
         if not os.path.isfile(executable):
             raise RuntimeError(f"ไม่พบ {label} ใน portable package: {executable}")
@@ -88,7 +102,7 @@ def build_windows_open_file_dialog(ctypes, wintypes):
         lpstrFile=ctypes.cast(file_buffer, wintypes.LPWSTR),
         nMaxFile=len(file_buffer),
         lpstrTitle="เลือกไฟล์เสียงหรือวิดีโอ",
-        Flags=0x00080000 | 0x00001000,
+        Flags=OFN_EXPLORER | OFN_FILEMUSTEXIST | OFN_NOCHANGEDIR,
     )
     return dialog, file_buffer, OPENFILENAMEW
 
@@ -96,6 +110,8 @@ def build_windows_open_file_dialog(ctypes, wintypes):
 def select_local_media_file():
     if os.name != "nt":
         raise RuntimeError("การเลือกไฟล์โดยตรงรองรับเฉพาะ Windows portable mode")
+    if not _FILE_DIALOG_LOCK.acquire(blocking=False):
+        raise FileDialogBusyError("หน้าต่างเลือกไฟล์เปิดอยู่แล้ว กรุณาเลือกหรือปิดหน้าต่างเดิมก่อน")
     try:
         dialog, file_buffer, dialog_type = build_windows_open_file_dialog(ctypes, wintypes)
         get_open_file_name = ctypes.windll.comdlg32.GetOpenFileNameW
@@ -107,8 +123,12 @@ def select_local_media_file():
         if extended_error:
             raise OSError(f"Common Dialog error 0x{extended_error:04X}")
         return ""
+    except FileDialogBusyError:
+        raise
     except Exception as error:
         raise RuntimeError(f"ไม่สามารถเปิดหน้าต่างเลือกไฟล์ของ Windows ได้: {error}") from error
+    finally:
+        _FILE_DIALOG_LOCK.release()
 
 
 def probe_media(runtime, path, job=None):

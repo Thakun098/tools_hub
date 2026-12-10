@@ -8,10 +8,14 @@ import uuid
 
 from .compute import (GPU_BACKENDS_INFO, detect_gpu_vendors, installed_runtime,
                      normalize_compute_mode, normalize_gpu_backend, recommended_backend)
+from .engines import installed_engine_runtime as find_installed_engine_runtime
 from .files import atomic_write_json, read_json_object, safe_remove
-from .glossary import build_initial_prompt as build_prompt_from_entries
+from .glossary import (
+    build_initial_prompt as build_prompt_from_entries,
+    extract_boost_terms as extract_boost_terms_from_entries,
+)
 from .jobs import JobRegistry
-from .model_catalog import MODELS_INFO
+from .model_catalog import MODELS_INFO, is_model_ready
 from .runtime_ops import ensure_upload_capacity, probe_media, runtime_preflight
 from .segmentation import SegmentationConfig, segment_cues
 from .settings import normalize_editor_backup, normalize_preferences
@@ -25,7 +29,7 @@ class Runtime:
     def __init__(
         self, *, app_dir, resource_dir, upload_folder, model_folder, output_folder,
         data_folder, glossary_path, preferences_path, editor_backup_path,
-        gpu_runtime_folder, url_prefix="",
+        gpu_runtime_folder, url_prefix="", hub_tasks=None, process_group=None,
     ):
         self.APP_DIR = os.path.abspath(app_dir)
         self.RESOURCE_DIR = os.path.abspath(resource_dir)
@@ -35,6 +39,8 @@ class Runtime:
         self.DATA_FOLDER = os.path.abspath(data_folder)
         self.GPU_RUNTIME_FOLDER = os.path.abspath(gpu_runtime_folder)
         self.URL_PREFIX = str(url_prefix or "").rstrip("/")
+        self.hub_tasks = hub_tasks
+        self.process_group = process_group
         self._glossary_path = os.path.abspath(glossary_path)
         self._preferences_path = os.path.abspath(preferences_path)
         self._editor_backup_path = os.path.abspath(editor_backup_path)
@@ -45,6 +51,8 @@ class Runtime:
         self.FFMPEG_EXE = os.environ.get("FFMPEG_EXE", bundled_ffmpeg if os.path.exists(bundled_ffmpeg) else (shutil.which("ffmpeg") or "ffmpeg"))
         self.FFPROBE_EXE = os.environ.get("FFPROBE_EXE", bundled_ffprobe if os.path.exists(bundled_ffprobe) else (shutil.which("ffprobe") or "ffprobe"))
         self._dll_directory_handles = []
+        self._dll_directories = set()
+        self._dll_lock = threading.Lock()
         self._gpu_probe_cache = {}
         self._gpu_probe_lock = threading.RLock()
         self.segmentation_config = SegmentationConfig()
@@ -54,7 +62,10 @@ class Runtime:
         return os.path.join(self.MODEL_FOLDER, filename)
 
     def has_model(self, filename):
-        return filename in MODELS_INFO and os.path.exists(self.model_path(filename))
+        return is_model_ready(self.MODEL_FOLDER, filename, MODELS_INFO)
+
+    def installed_engine_runtime(self, engine):
+        return find_installed_engine_runtime(self.GPU_RUNTIME_FOLDER, engine)
 
     def prepare_restart(self):
         """Hub restart hook: stop taking jobs, or return False while one is running."""
@@ -71,10 +82,38 @@ class Runtime:
         return installed
 
     def add_dll_directory(self, directory):
-        """Load DLLs from directory for this process; the handle must stay alive to keep it loaded."""
+        """Load DLLs from directory for this process; deduplicate to prevent OS handle leaks."""
+        if not directory:
+            return
+        normalized = os.path.normcase(os.path.abspath(directory))
+        with self._dll_lock:
+            if normalized in self._dll_directories:
+                return
+            try:
+                handle = os.add_dll_directory(directory)
+            except OSError:
+                return
+            self._dll_directories.add(normalized)
+            self._dll_directory_handles.append(handle)
+
+    def report_hub_task(
+        self, task_id, *, title, stage, status, progress, eta_seconds=None, cancel_callback=None,
+    ):
+        """Report task progress to Tools Hub's optional global task registry."""
+        if self.hub_tasks is None:
+            return
         try:
-            self._dll_directory_handles.append(os.add_dll_directory(directory))
-        except OSError:
+            self.hub_tasks.report(
+                "free_srt",
+                task_id,
+                title=title,
+                stage=stage,
+                status=status,
+                progress=progress,
+                eta_seconds=eta_seconds,
+                cancel_callback=cancel_callback,
+            )
+        except Exception:
             pass
 
     def read_glossary(self):
@@ -85,6 +124,9 @@ class Runtime:
 
     def build_initial_prompt(self):
         return build_prompt_from_entries(self.read_glossary())
+
+    def build_boost_terms(self):
+        return extract_boost_terms_from_entries(self.read_glossary())
 
     def segment_subtitles(self, cues, language=None):
         return segment_cues(cues, self.segmentation_config, language=language)
@@ -131,8 +173,8 @@ class Runtime:
     def ensure_upload_capacity(self, content_length):
         return ensure_upload_capacity(self, content_length)
 
-    def runtime_preflight(self, whisper_exe=None, job=None):
-        return runtime_preflight(self, whisper_exe, job)
+    def runtime_preflight(self, whisper_exe=None, job=None, engine="whisper"):
+        return runtime_preflight(self, whisper_exe, job, engine=engine)
 
     def probe_media(self, path, job=None):
         return probe_media(self, path, job)

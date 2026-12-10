@@ -8,13 +8,19 @@ from flask import jsonify, render_template, request
 from . import json_object_body
 from .prestart import Prestart
 from ..compute import GPU_BACKENDS_INFO, normalize_compute_mode, normalize_gpu_backend
+from ..engines import model_engine
 from ..files import safe_media_extension
 from ..jobs import JobCancelled, logs_since, parse_since, read_request_form_files, save_upload_cancellable
 from ..model_catalog import MODELS_INFO
 from ..processes import terminate_process_tree
-from ..runtime_ops import select_local_media_file
+from ..runtime_ops import FileDialogBusyError, select_local_media_file
 from ..installers import download_gpu_worker, download_model_worker
-from ..workers import transcription_worker
+from ..workers import _report_transcription_task, transcription_worker
+
+
+def default_cpu_threads():
+    """Return a physical-core-friendly default thread count instead of oversubscribing SMT."""
+    return max(1, (os.cpu_count() or 4) // 2)
 
 
 def register_transcription_routes(app, runtime):
@@ -109,6 +115,8 @@ def register_transcription_routes(app, runtime):
     def choose_local_media():
         try:
             selected_path = select_local_media_file()
+        except FileDialogBusyError as error:
+            return jsonify(error=str(error), code="file_dialog_busy"), 409
         except RuntimeError as error:
             return jsonify(error=str(error)), 500
         if not selected_path:
@@ -167,7 +175,7 @@ def register_transcription_routes(app, runtime):
 
             owns_input = False
             if selection_id:
-                input_path = runtime.jobs.selection_path(selection_id, consume=True)
+                input_path = runtime.jobs.selection_path(selection_id, consume=False)
                 if not input_path:
                     return prestart.fail("Local file selection expired.", "selection_expired", 404)
                 display_name = os.path.basename(input_path)
@@ -181,7 +189,7 @@ def register_transcription_routes(app, runtime):
                 return prestart.fail("No input file was selected.", "invalid_source")
             runtime.jobs.update(
                 job,
-                _source_path=input_path if not owns_input else None,
+                _source_path=input_path,
                 _owns_input=owns_input,
                 _private_paths=[input_path] if not owns_input else [],
             )
@@ -192,35 +200,52 @@ def register_transcription_routes(app, runtime):
                 except OSError as error:
                     return prestart.fail(error, "upload_failed", 507)
 
+            model = form.get("model", "ggml-large-v3-turbo.bin")
+            engine = model_engine(model)
+
             prestart.preflighting()
             media_info = runtime.probe_media(input_path, job=job)
-            runtime.runtime_preflight(job=job)
+            if engine == "whisper":
+                runtime.runtime_preflight(job=job)
+            else:
+                runtime.runtime_preflight(job=job, engine=engine)
             prestart.check()
 
-            model = form.get("model", "ggml-large-v3-turbo.bin")
-            language = form.get("language", "auto")
-            try:
-                compute_mode = normalize_compute_mode(form.get("compute_mode", "cpu"))
-                gpu_backend = normalize_gpu_backend(form.get("gpu_backend", "auto"))
-            except ValueError as error:
-                return prestart.fail(error, "invalid_compute")
             if not runtime.has_model(model):
                 return prestart.fail("The selected model is not ready.", "model_not_ready")
+
+            if engine == "paxa":
+                if not runtime.installed_engine_runtime("paxa"):
+                    return prestart.fail("The Paxa ASR runtime is not ready.", "engine_runtime_not_ready")
+                language = "th"
+                compute_mode = "cpu"
+                gpu_backend = "auto"
+                selected_backend = "cpu"
+            else:
+                language = form.get("language", "auto")
+                try:
+                    compute_mode = normalize_compute_mode(form.get("compute_mode", "cpu"))
+                    gpu_backend = normalize_gpu_backend(form.get("gpu_backend", "auto"))
+                except ValueError as error:
+                    return prestart.fail(error, "invalid_compute")
+                selected_backend = runtime.resolve_compute_backend(compute_mode, gpu_backend)
             try:
-                threads = int(form.get("threads") or os.cpu_count() or 4)
+                threads = int(form.get("threads") or default_cpu_threads())
             except ValueError:
                 return prestart.fail("CPU threads must be a number.", "invalid_threads")
             threads = max(1, min(64, threads))
-            selected_backend = runtime.resolve_compute_backend(compute_mode, gpu_backend)
-            return prestart.launch(
+            response = prestart.launch(
                 transcription_worker,
                 (runtime, task_id, input_path, model, language, threads, owns_input),
                 progress=0, eta_seconds=None, logs=["Job queued"],
                 input_name=display_name, has_video=media_info["has_video"],
+                model=model, engine=engine, _model_filename=model,
                 _duration_seconds=media_info["duration_seconds"], compute_mode=compute_mode,
                 gpu_backend=gpu_backend, compute_backend=selected_backend,
                 used_cpu_fallback=False, fallback_reason=None, _compute_backend=selected_backend,
             )
+            _report_transcription_task(runtime, task_id, job, status="running", stage="queued")
+            return response
 
         def classify(error):
             if isinstance(error, (ValueError, RuntimeError)):
@@ -235,6 +260,9 @@ def register_transcription_routes(app, runtime):
         if status is None:
             return jsonify(error="Task not found"), 404
         terminate_process_tree(process)
+        if status == "cancelled":
+            job = runtime.jobs.job("transcription", task_id) or {}
+            _report_transcription_task(runtime, task_id, job, status="cancelled", stage="cancelled")
         message = "Cancellation requested" if status == "cancelling" else "Task is not active"
         return jsonify(status=status, message=message)
     @app.route("/api/transcribe/status/<task_id>")
