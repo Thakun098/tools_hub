@@ -77,6 +77,10 @@
           </div>
         </div>
         <div class="topbar-right">
+          <button class="btn btn-accent-soft btn-sm" id="topbar-update-badge" type="button" hidden data-i18n-title="topbar_update_badge_title">
+            <span class="update-dot" aria-hidden="true"></span>
+            <span id="topbar-update-badge-label" data-i18n="topbar_update_badge">มีอัปเดตใหม่</span>
+          </button>
           <button class="btn btn-warn-soft btn-sm" id="topbar-restart-pill" type="button" hidden data-i18n="banner_restart_pill">
             ⚠ ต้องรีสตาร์ต Hub
           </button>
@@ -90,6 +94,16 @@
           </div>
         </div>
       </header>
+
+      <div class="reconnecting-banner" id="hub-core-reconnecting-banner" role="status" aria-live="polite" hidden>
+        <div class="restart-banner-copy">
+          <span class="restart-banner-icon" aria-hidden="true">↻</span>
+          <div>
+            <strong id="hub-reconnecting-title" data-i18n="hub_reconnecting_title">กำลังอัปเดต Tools Hub และเชื่อมต่อใหม่…</strong>
+            <span id="hub-reconnecting-sub" data-i18n="hub_reconnecting_sub">กำลังรอให้ Tools Hub รุ่นใหม่เริ่มทำงานบนพอร์ตเดิม (อย่าปิดหน้าต่างนี้)</span>
+          </div>
+        </div>
+      </div>
 
       <main class="view-host" id="view-host">
         <!-- ==================== VIEW 1: OVERVIEW ==================== -->
@@ -167,6 +181,64 @@
               </div>
               <div class="restart-banner-actions">
                 <button class="btn btn-accent btn-sm" id="btn-banner-restart" type="button" data-i18n="btn_restart_now">รีสตาร์ตตอนนี้</button>
+              </div>
+            </div>
+
+            <div class="card" id="updates-catalog-card">
+              <div class="card-head">
+                <div class="card-head-title-group">
+                  <span class="card-title" data-i18n="updates_card_title">อัปเดต Tools Hub &amp; แคตตาล็อก</span>
+                  <span class="tag" id="updates-overall-tag">—</span>
+                </div>
+                <div class="card-head-actions">
+                  <span class="card-meta" id="updates-last-checked"></span>
+                  <button class="btn btn-ghost btn-sm" id="btn-check-updates" type="button" data-i18n="btn_check_updates">ตรวจสอบอัปเดต</button>
+                </div>
+              </div>
+              <div class="card-body stack-md">
+                <p class="status-line" id="updates-error-line" role="status" aria-live="polite" hidden></p>
+
+                <div class="update-result-banner" id="hub-core-result-banner" role="status" aria-live="polite" hidden>
+                  <div class="update-result-copy">
+                    <strong id="hub-core-result-title"></strong>
+                    <span id="hub-core-result-detail"></span>
+                  </div>
+                </div>
+
+                <div class="storage-row" id="hub-core-update-row">
+                  <div class="storage-row-main">
+                    <span class="tool-badge-icon hub-core-badge" aria-hidden="true">TH</span>
+                    <div>
+                      <strong data-i18n="hub_core_title">Tools Hub Core</strong>
+                      <small id="hub-core-version-copy">—</small>
+                      <div class="compat-notice" id="hub-core-disabled-reason" hidden></div>
+                    </div>
+                  </div>
+                  <div class="row-actions">
+                    <span class="tag" id="hub-core-status-tag">—</span>
+                    <a class="btn btn-ghost btn-sm" id="hub-core-release-notes" href="#" target="_blank" rel="noopener noreferrer" hidden data-i18n="btn_release_notes">รายละเอียดรุ่น ↗</a>
+                    <button class="btn btn-accent btn-sm" id="btn-update-hub-core" type="button" hidden data-i18n="btn_update_hub_short">อัปเดต Hub</button>
+                  </div>
+                </div>
+
+                <div class="upload-progress" id="catalog-update-progress-wrap" hidden>
+                  <div class="upload-progress-head">
+                    <span id="catalog-update-progress-label">Downloading…</span>
+                    <strong id="catalog-update-progress-pct">0%</strong>
+                  </div>
+                  <div class="progress-track">
+                    <div class="progress-fill" id="catalog-update-progress-fill" style="width: 0%"></div>
+                  </div>
+                </div>
+
+                <p class="status-line" id="catalog-update-status" role="status" aria-live="polite" hidden></p>
+
+                <div class="stack-sm" id="catalog-plugins-section">
+                  <div class="updates-subhead">
+                    <span class="card-meta" data-i18n="catalog_plugins_title">ปลั๊กอินเพิ่มเติมในแคตตาล็อก</span>
+                  </div>
+                  <div class="stack-sm" id="catalog-plugins-list"></div>
+                </div>
               </div>
             </div>
 

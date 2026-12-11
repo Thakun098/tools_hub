@@ -123,6 +123,59 @@
       online: 'ออนไลน์',
       offline: 'ออฟไลน์',
       server_offline_banner: 'การเชื่อมต่อกับเซิร์ฟเวอร์ขาดหาย',
+      topbar_update_badge: 'มีอัปเดตใหม่',
+      topbar_update_badge_count: 'มี {count} อัปเดต',
+      topbar_update_badge_title: 'เปิดหน้าอัปเดต Tools Hub และปลั๊กอิน',
+      updates_card_title: 'อัปเดต Tools Hub & แคตตาล็อก',
+      btn_check_updates: 'ตรวจสอบอัปเดต',
+      btn_checking_updates: 'กำลังตรวจสอบ…',
+      btn_release_notes: 'รายละเอียดรุ่น ↗',
+      hub_core_title: 'Tools Hub Core',
+      catalog_plugins_title: 'ปลั๊กอินเพิ่มเติมในแคตตาล็อก',
+      catalog_plugins_empty: 'ไม่พบปลั๊กอินใหม่ในแคตตาล็อก (หรือยังไม่ได้ตรวจสอบ)',
+      updates_status_unchecked: 'ยังไม่ตรวจสอบ',
+      updates_status_checking: 'กำลังตรวจสอบ…',
+      updates_status_offline: 'โหมดออฟไลน์',
+      updates_status_ok_updates: 'มี {count} อัปเดต',
+      updates_status_ok_latest: 'เป็นรุ่นล่าสุดแล้ว',
+      updates_status_error: 'ตรวจสอบไม่สำเร็จ',
+      updates_last_checked: 'ตรวจสอบล่าสุด: {time}',
+      updates_never_checked: 'ยังไม่ได้ตรวจสอบอัปเดต',
+      updates_offline_note: 'เปิดใช้งานโหมดออฟไลน์ (TOOLS_HUB_OFFLINE) — ข้ามการตรวจสอบอัตโนมัติเมื่อเริ่มต้น',
+      updates_hub_versions: 'รุ่นปัจจุบัน v{current} • Adapter v{adapter}',
+      updates_hub_latest_suffix: ' • ล่าสุด v{latest}',
+      updates_tag_up_to_date: 'ล่าสุดแล้ว',
+      updates_tag_available: 'อัปเดตเป็น v{version}',
+      updates_tag_catalog_new: 'พร้อมให้ติดตั้ง v{version}',
+      updates_tag_incompatible: 'ไม่รองรับกับ Hub รุ่นนี้',
+      updates_tag_local_only: 'ติดตั้งในเครื่องเท่านั้น',
+      updates_tag_pending_restart: 'รอรีสตาร์ต',
+      updates_compat_prefix: 'ต้องอัปเดต Tools Hub ก่อน: ',
+      btn_install_plugin: 'ติดตั้ง',
+      btn_installing_plugin: 'กำลังติดตั้ง…',
+      btn_update_plugin: 'อัปเดตเป็น v{version}',
+      btn_updating_plugin: 'กำลังอัปเดต…',
+      updates_op_downloading: 'กำลังดาวน์โหลด {name}…',
+      updates_op_verifying: 'กำลังตรวจสอบ SHA-256 ({name})…',
+      updates_op_staging: 'กำลังเตรียมไฟล์อัปเดต {name}…',
+      updates_op_installing: 'กำลังตรวจสอบไฟล์และติดตั้ง {name}…',
+      updates_plugin_install_ok: 'ติดตั้ง {name} v{version} แล้ว — กรุณารีสตาร์ต Tools Hub เพื่อเริ่มใช้งาน',
+      updates_plugin_update_ok_staged: 'เตรียมอัปเกรด {name} v{version} แบบ Staged แล้ว — กรุณารีสตาร์ต Tools Hub เพื่อสลับไฟล์อย่างปลอดภัย',
+      btn_update_hub_short: 'อัปเดต Hub',
+      btn_update_hub: 'อัปเดต Hub เป็น v{version}',
+      btn_updating_hub: 'กำลังอัปเดต Hub…',
+      hub_update_confirm_title: 'อัปเดต Tools Hub เป็น v{version}?',
+      hub_update_confirm_body: 'ระบบจะดาวน์โหลด ตรวจสอบไฟล์ รีสตาร์ต Tools Hub บนพอร์ตเดิม และเชื่อมต่อใหม่โดยอัตโนมัติ (ปลั๊กอินและข้อมูลของคุณจะไม่ถูกลบ)',
+      hub_update_disabled_source: 'โหมดซอร์สโค้ด: การอัปเดต Hub อัตโนมัติใช้ได้เฉพาะรุ่น Portable (ToolsHub.exe)',
+      hub_update_disabled_busy: 'มีงานกำลังทำงานอยู่ — กรุณารอให้งานเสร็จหรือยกเลิกก่อนอัปเดต Tools Hub',
+      hub_reconnecting_title: 'กำลังอัปเดต Tools Hub และเชื่อมต่อใหม่…',
+      hub_reconnecting_sub: 'กำลังรอให้ Tools Hub รุ่นใหม่เริ่มทำงานบนพอร์ตเดิม (อย่าปิดหน้าต่างนี้)',
+      hub_reconnecting_port_sub: 'กำลังรอให้ Tools Hub รุ่นใหม่เริ่มทำงานบนพอร์ต {port}…',
+      hub_update_result_success_title: 'อัปเดต Tools Hub สำเร็จแล้ว',
+      hub_update_result_success_detail: 'อัปเดตจาก v{from} เป็น v{to} เรียบร้อยแล้ว',
+      hub_update_result_rollback_title: 'การอัปเดต Tools Hub ล้มเหลวและย้อนกลับอัตโนมัติ',
+      hub_update_result_rollback_detail: 'ไม่สามารถอัปเดตเป็น v{to} ได้ จึงย้อนกลับเป็น v{from}: {error}',
+      hub_update_timeout: 'Tools Hub ไม่กลับมาตอบสนองหลังอัปเดต กรุณาตรวจสอบ ToolsHub-update.log หรือเปิด ToolsHub.exe ใหม่',
     },
     en: {
       brand_sub: 'Local-first workspace',
@@ -220,6 +273,59 @@
       online: 'Online',
       offline: 'Offline',
       server_offline_banner: 'Connection to Tools Hub server lost',
+      topbar_update_badge: 'Update available',
+      topbar_update_badge_count: '{count} updates',
+      topbar_update_badge_title: 'Open Tools Hub & Plugin updates',
+      updates_card_title: 'Updates & Release Catalog',
+      btn_check_updates: 'Check Now',
+      btn_checking_updates: 'Checking…',
+      btn_release_notes: 'Release notes ↗',
+      hub_core_title: 'Tools Hub Core',
+      catalog_plugins_title: 'Available in Release Catalog',
+      catalog_plugins_empty: 'No additional catalog plugins found (or catalog not checked yet).',
+      updates_status_unchecked: 'Not checked',
+      updates_status_checking: 'Checking…',
+      updates_status_offline: 'Offline mode',
+      updates_status_ok_updates: '{count} update(s)',
+      updates_status_ok_latest: 'Up to date',
+      updates_status_error: 'Check failed',
+      updates_last_checked: 'Last checked: {time}',
+      updates_never_checked: 'Not checked yet',
+      updates_offline_note: 'Offline mode enabled (TOOLS_HUB_OFFLINE) — automatic startup check skipped.',
+      updates_hub_versions: 'Current v{current} • Adapter v{adapter}',
+      updates_hub_latest_suffix: ' • Latest v{latest}',
+      updates_tag_up_to_date: 'Up to date',
+      updates_tag_available: 'Update: v{version}',
+      updates_tag_catalog_new: 'Catalog: v{version}',
+      updates_tag_incompatible: 'Incompatible',
+      updates_tag_local_only: 'Local only',
+      updates_tag_pending_restart: 'Restart required',
+      updates_compat_prefix: 'Update Hub first: ',
+      btn_install_plugin: 'Install',
+      btn_installing_plugin: 'Installing…',
+      btn_update_plugin: 'Update to v{version}',
+      btn_updating_plugin: 'Updating…',
+      updates_op_downloading: 'Downloading {name}…',
+      updates_op_verifying: 'Verifying SHA-256 ({name})…',
+      updates_op_staging: 'Staging update files for {name}…',
+      updates_op_installing: 'Validating & installing {name}…',
+      updates_plugin_install_ok: 'Installed {name} v{version} — restart Tools Hub to load it.',
+      updates_plugin_update_ok_staged: 'Staged upgrade for {name} v{version} — restart Tools Hub to apply it.',
+      btn_update_hub_short: 'Update Hub',
+      btn_update_hub: 'Update Hub to v{version}',
+      btn_updating_hub: 'Updating Hub…',
+      hub_update_confirm_title: 'Update Tools Hub to v{version}?',
+      hub_update_confirm_body: 'Tools Hub will download and verify the update, restart on the same port, and reconnect automatically. Your plugins and data remain untouched.',
+      hub_update_disabled_source: 'Source mode: Hub core self-update only applies to packaged portable builds.',
+      hub_update_disabled_busy: 'Active task in progress — let it finish or cancel it before updating Tools Hub.',
+      hub_reconnecting_title: 'Updating Tools Hub and reconnecting…',
+      hub_reconnecting_sub: 'Waiting for the updated Tools Hub to come back on the same port…',
+      hub_reconnecting_port_sub: 'Waiting for the updated Tools Hub to come back on port {port}…',
+      hub_update_result_success_title: 'Tools Hub updated successfully',
+      hub_update_result_success_detail: 'Updated from v{from} to v{to}.',
+      hub_update_result_rollback_title: 'Tools Hub update rolled back',
+      hub_update_result_rollback_detail: 'Could not update to v{to} and automatically rolled back to v{from}: {error}',
+      hub_update_timeout: 'Tools Hub did not reconnect after updating. Check ToolsHub-update.log or reopen ToolsHub.exe.',
     },
   };
 
@@ -242,11 +348,20 @@
     mountedFrames: new Map(), // plugin_id -> { pane, iframe }
     activeTasks: new Map(),   // `${plugin_id}:${task_id}` -> task
     health: {
+      version: null,
+      adapter_version: null,
       instance_id: null,
       restart_required: false,
       can_restart: false,
       can_shutdown: false,
     },
+    updates: null,
+    updatesChecking: false,
+    updateOperationActive: null,
+    catalogActionFeedback: null,
+    updateProgressTimer: null,
+    hubCoreReconnecting: false,
+    hubCoreReconnectPort: null,
     sse: null,
     pollTimer: null,
     storageLoaded: false,
@@ -394,6 +509,7 @@
     renderOverviewPlugins();
     renderRailTools();
     renderManagePlugins();
+    renderUpdatesUI();
     renderGlobalTaskBar();
     if (state.licensesLoaded) renderLicenses();
   }
@@ -514,6 +630,7 @@
       if (!state.licensesLoaded) fetchLicenses();
     } else if (viewId === 'hub-updates') {
       fetchHealth();
+      fetchUpdatesStatus();
     }
   }
 
@@ -531,6 +648,7 @@
   });
 
   $('topbar-restart-pill').addEventListener('click', () => switchView('hub-updates'));
+  $('topbar-update-badge').addEventListener('click', () => switchView('hub-updates'));
   $('btn-empty-go-install').addEventListener('click', () => switchView('hub-updates'));
   $('btn-rail-licenses').addEventListener('click', () => {
     switchView('hub-settings');
@@ -731,6 +849,624 @@
   }
 
   // ── Render Manage Plugins (Plugins & Updates View) ────────────────
+  function isSafeHttpUrl(url) {
+    return typeof url === 'string' && (url.startsWith('https://') || url.startsWith('http://'));
+  }
+
+  function findUpdatePlugin(pluginId) {
+    const entries = state.updates && Array.isArray(state.updates.plugins) ? state.updates.plugins : [];
+    return entries.find((item) => item.id === pluginId) || null;
+  }
+
+  function formatCheckedTime(iso) {
+    if (!iso) return '';
+    try {
+      const date = new Date(iso);
+      if (!Number.isNaN(date.getTime())) {
+        return date.toLocaleString();
+      }
+    } catch (_) { /* fallback */ }
+    return String(iso);
+  }
+
+  function renderUpdatesUI() {
+    const data = state.updates;
+    const badge = $('topbar-update-badge');
+    const badgeLabel = $('topbar-update-badge-label');
+    const overallTag = $('updates-overall-tag');
+    const lastCheckedEl = $('updates-last-checked');
+    const errorEl = $('updates-error-line');
+    const checkBtn = $('btn-check-updates');
+    const hubCopy = $('hub-core-version-copy');
+    const hubTag = $('hub-core-status-tag');
+    const hubNotes = $('hub-core-release-notes');
+    const hubUpdateBtn = $('btn-update-hub-core');
+    const hubDisabledReason = $('hub-core-disabled-reason');
+    const hubResultBanner = $('hub-core-result-banner');
+    const hubResultTitle = $('hub-core-result-title');
+    const hubResultDetail = $('hub-core-result-detail');
+    const reconnectBanner = $('hub-core-reconnecting-banner');
+    const reconnectSub = $('hub-reconnecting-sub');
+    const catalogList = $('catalog-plugins-list');
+    const activeOp = getActiveUpdateOperation();
+
+    if (reconnectBanner) {
+      reconnectBanner.hidden = !state.hubCoreReconnecting;
+      if (state.hubCoreReconnecting && reconnectSub) {
+        reconnectSub.textContent = state.hubCoreReconnectPort
+          ? t('hub_reconnecting_port_sub', { port: state.hubCoreReconnectPort })
+          : t('hub_reconnecting_sub');
+      }
+    }
+
+    if (hubResultBanner && hubResultTitle && hubResultDetail) {
+      const lastCore = data && data.last_core_update;
+      if (lastCore && lastCore.status === 'rolled_back') {
+        hubResultBanner.hidden = false;
+        hubResultBanner.className = 'update-result-banner rollback';
+        hubResultTitle.textContent = t('hub_update_result_rollback_title');
+        const reasonParts = [];
+        if (lastCore.error) reasonParts.push(lastCore.error);
+        if (lastCore.rollback_error) reasonParts.push(lastCore.rollback_error);
+        hubResultDetail.textContent = t('hub_update_result_rollback_detail', {
+          from: lastCore.from_version || currentVersion || '—',
+          to: lastCore.to_version || '—',
+          error: reasonParts.join(' | ') || 'Unknown error',
+        });
+      } else if (lastCore && lastCore.status === 'success') {
+        hubResultBanner.hidden = false;
+        hubResultBanner.className = 'update-result-banner success';
+        hubResultTitle.textContent = t('hub_update_result_success_title');
+        hubResultDetail.textContent = t('hub_update_result_success_detail', {
+          from: lastCore.from_version || '—',
+          to: lastCore.to_version || currentVersion || '—',
+        });
+      } else {
+        hubResultBanner.hidden = true;
+        hubResultTitle.textContent = '';
+        hubResultDetail.textContent = '';
+      }
+    }
+
+    if (checkBtn) {
+      checkBtn.disabled = state.updatesChecking;
+      checkBtn.textContent = state.updatesChecking ? t('btn_checking_updates') : t('btn_check_updates');
+    }
+
+    const hasUpdates = Boolean(data && data.has_updates);
+    if (badge) {
+      badge.hidden = !hasUpdates;
+      if (hasUpdates && badgeLabel) {
+        const count = Number(data.update_count || 1);
+        badgeLabel.textContent = count > 1
+          ? t('topbar_update_badge_count', { count })
+          : t('topbar_update_badge');
+      }
+    }
+
+    const hub = (data && data.hub) || {};
+    const currentVersion = hub.current_version || state.health.version || '—';
+    const adapterVersion = hub.adapter_version || state.health.adapter_version || '—';
+    if (hubCopy) {
+      let text = t('updates_hub_versions', { current: currentVersion, adapter: adapterVersion });
+      if (hub.latest_version) {
+        text += t('updates_hub_latest_suffix', { latest: hub.latest_version });
+      }
+      hubCopy.textContent = text;
+    }
+
+    if (hubTag) {
+      if (state.updatesChecking) {
+        hubTag.className = 'tag';
+        hubTag.textContent = t('updates_status_checking');
+      } else if (hub.status === 'update_available') {
+        hubTag.className = 'tag warn';
+        hubTag.textContent = t('updates_tag_available', { version: hub.latest_version });
+      } else if (hub.status === 'up_to_date') {
+        hubTag.className = 'tag ok';
+        hubTag.textContent = t('updates_tag_up_to_date');
+      } else {
+        hubTag.className = 'tag';
+        hubTag.textContent = t('updates_status_unchecked');
+      }
+    }
+
+    if (hubNotes) {
+      if (isSafeHttpUrl(hub.release_url)) {
+        hubNotes.href = hub.release_url;
+        hubNotes.hidden = false;
+      } else {
+        hubNotes.href = '#';
+        hubNotes.hidden = true;
+      }
+    }
+
+    const selfUpdateSupported = hub.self_update_supported !== undefined
+      ? Boolean(hub.self_update_supported)
+      : Boolean(hub.is_frozen);
+    const hasActiveTasks = state.activeTasks.size > 0;
+    const isHubOpActive = Boolean(activeOp && activeOp.kind === 'hub');
+    const showHubUpdateBtn = Boolean(
+      hub.update_available || isHubOpActive || (data && !selfUpdateSupported)
+    );
+    let hubDisableReason = '';
+    if (data && !selfUpdateSupported) {
+      hubDisableReason = t('hub_update_disabled_source');
+    } else if (hasActiveTasks) {
+      hubDisableReason = t('hub_update_disabled_busy');
+    }
+
+    if (hubDisabledReason) {
+      if (hubDisableReason && (hub.update_available || (data && !selfUpdateSupported))) {
+        hubDisabledReason.hidden = false;
+        hubDisabledReason.textContent = hubDisableReason;
+      } else {
+        hubDisabledReason.hidden = true;
+        hubDisabledReason.textContent = '';
+      }
+    }
+
+    if (hubUpdateBtn) {
+      hubUpdateBtn.hidden = !showHubUpdateBtn;
+      if (showHubUpdateBtn) {
+        hubUpdateBtn.textContent = isHubOpActive
+          ? t('btn_updating_hub')
+          : (hub.latest_version ? t('btn_update_hub', { version: hub.latest_version }) : t('btn_update_hub_short'));
+        const canTrigger = Boolean(
+          hub.update_available
+          && selfUpdateSupported
+          && !hasActiveTasks
+          && !activeOp
+          && !state.hubCoreReconnecting
+        );
+        hubUpdateBtn.disabled = !canTrigger;
+        hubUpdateBtn.title = hubDisableReason || '';
+      }
+    }
+
+    if (overallTag) {
+      if (state.updatesChecking) {
+        overallTag.className = 'tag';
+        overallTag.textContent = t('updates_status_checking');
+      } else if (!data) {
+        overallTag.className = 'tag';
+        overallTag.textContent = t('updates_status_unchecked');
+      } else if (data.error) {
+        overallTag.className = 'tag danger';
+        overallTag.textContent = t('updates_status_error');
+      } else if (data.offline_mode && !data.last_checked_at) {
+        overallTag.className = 'tag';
+        overallTag.textContent = t('updates_status_offline');
+      } else if (data.has_updates) {
+        overallTag.className = 'tag warn';
+        overallTag.textContent = t('updates_status_ok_updates', { count: data.update_count || 1 });
+      } else if (data.last_checked_at) {
+        overallTag.className = 'tag ok';
+        overallTag.textContent = t('updates_status_ok_latest');
+      } else {
+        overallTag.className = 'tag';
+        overallTag.textContent = t('updates_status_unchecked');
+      }
+    }
+
+    if (lastCheckedEl) {
+      lastCheckedEl.textContent = data && data.last_checked_at
+        ? t('updates_last_checked', { time: formatCheckedTime(data.last_checked_at) })
+        : t('updates_never_checked');
+    }
+
+    if (errorEl) {
+      if (data && data.error) {
+        errorEl.hidden = false;
+        errorEl.className = 'status-line error';
+        errorEl.textContent = data.error;
+      } else if (data && data.offline_mode && !data.last_checked_at) {
+        errorEl.hidden = false;
+        errorEl.className = 'status-line';
+        errorEl.textContent = t('updates_offline_note');
+      } else {
+        errorEl.hidden = true;
+        errorEl.textContent = '';
+      }
+    }
+
+    if (catalogList) {
+      catalogList.replaceChildren();
+      const catalogOnly = ((data && data.plugins) || []).filter((p) => !p.installed && p.in_catalog);
+      if (!catalogOnly.length) {
+        catalogList.appendChild(el('p', 'muted-copy', t('catalog_plugins_empty')));
+      } else {
+        catalogOnly.forEach((item) => {
+          const row = el('div', 'storage-row');
+          row.dataset.pluginId = item.id;
+          const main = el('div', 'storage-row-main');
+          const icon = el('span', 'tool-badge-icon', pluginShortCode(item));
+          icon.style.background = pluginGradient(item.id);
+          icon.setAttribute('aria-hidden', 'true');
+
+          const copy = el('div');
+          copy.append(
+            el('strong', '', `${item.name} (v${item.latest_version})`),
+            el('small', '', item.description || item.id)
+          );
+          if (!item.compatible && item.compatibility_reason) {
+            copy.appendChild(el('div', 'compat-notice', `${t('updates_compat_prefix')}${item.compatibility_reason}`));
+          }
+          main.append(icon, copy);
+
+          const actions = el('div', 'row-actions');
+          if (item.pending_restart) {
+            actions.appendChild(el('span', 'tag warn', t('updates_tag_pending_restart')));
+          } else if (!item.compatible) {
+            actions.appendChild(el('span', 'tag warn', t('updates_tag_incompatible')));
+          } else {
+            actions.appendChild(el('span', 'tag ok', t('updates_tag_catalog_new', { version: item.latest_version })));
+          }
+          if (isSafeHttpUrl(item.release_url)) {
+            const notesLink = el('a', 'btn btn-ghost btn-sm', t('btn_release_notes'));
+            notesLink.href = item.release_url;
+            notesLink.target = '_blank';
+            notesLink.rel = 'noopener noreferrer';
+            actions.appendChild(notesLink);
+          }
+
+          const isThisActive = Boolean(activeOp && activeOp.kind === 'plugin' && activeOp.target_id === item.id);
+          const installBtn = el(
+            'button',
+            'btn btn-accent btn-sm',
+            isThisActive ? t('btn_installing_plugin') : t('btn_install_plugin')
+          );
+          installBtn.type = 'button';
+          installBtn.dataset.pluginInstall = item.id;
+          if (item.pending_restart || !item.compatible || !item.can_install || Boolean(activeOp)) {
+            installBtn.disabled = true;
+            if (!item.compatible && item.compatibility_reason) {
+              installBtn.title = `${t('updates_compat_prefix')}${item.compatibility_reason}`;
+            }
+          } else {
+            installBtn.addEventListener('click', () => installPluginFromCatalog(item));
+          }
+          actions.appendChild(installBtn);
+
+          row.append(main, actions);
+          appendPluginRowFeedback(row, item.id, activeOp);
+          catalogList.appendChild(row);
+        });
+      }
+    }
+    renderCatalogOperationProgress();
+  }
+
+  function getActiveUpdateOperation() {
+    return (state.updates && state.updates.active_operation) || state.updateOperationActive;
+  }
+
+  function formatUpdateOperationCopy(op) {
+    if (!op) return { label: '', pctText: '0%', pct: 0, indeterminate: false };
+    const name = op.name || op.target_id || 'plugin';
+    let label;
+    if (op.stage === 'verifying') {
+      label = t('updates_op_verifying', { name });
+    } else if (op.stage === 'staging') {
+      label = t('updates_op_staging', { name });
+    } else if (op.stage === 'installing') {
+      label = t('updates_op_installing', { name });
+    } else {
+      label = t('updates_op_downloading', { name });
+      if (op.downloaded_bytes > 0 && op.total_bytes > 0) {
+        label += ` (${formatBytes(op.downloaded_bytes)} / ${formatBytes(op.total_bytes)})`;
+      } else if (op.downloaded_bytes > 0) {
+        label += ` (${formatBytes(op.downloaded_bytes)})`;
+      }
+    }
+    const hasPct = typeof op.progress === 'number' && Number.isFinite(op.progress);
+    const pct = hasPct ? Math.max(0, Math.min(100, Math.round(op.progress))) : 0;
+    const indeterminate = op.stage === 'verifying' || op.stage === 'staging' || op.stage === 'installing' || !hasPct;
+    return {
+      label,
+      pctText: hasPct ? `${pct}%` : '…',
+      pct,
+      indeterminate,
+    };
+  }
+
+  function renderCatalogOperationProgress() {
+    const wrap = $('catalog-update-progress-wrap');
+    const labelEl = $('catalog-update-progress-label');
+    const pctEl = $('catalog-update-progress-pct');
+    const fillEl = $('catalog-update-progress-fill');
+    const statusEl = $('catalog-update-status');
+    const op = getActiveUpdateOperation();
+
+    if (wrap && labelEl && pctEl && fillEl) {
+      if (op) {
+        const info = formatUpdateOperationCopy(op);
+        wrap.hidden = false;
+        labelEl.textContent = info.label;
+        pctEl.textContent = info.pctText;
+        fillEl.classList.toggle('indeterminate', info.indeterminate);
+        fillEl.style.width = info.indeterminate ? '40%' : `${info.pct}%`;
+      } else {
+        wrap.hidden = true;
+        fillEl.classList.remove('indeterminate');
+      }
+    }
+
+    if (statusEl) {
+      const fb = state.catalogActionFeedback;
+      if (fb && fb.message) {
+        statusEl.hidden = false;
+        statusEl.className = `status-line ${fb.kind === 'error' ? 'error' : 'success'}`;
+        statusEl.textContent = fb.message;
+      } else {
+        statusEl.hidden = true;
+        statusEl.textContent = '';
+      }
+    }
+
+    document.querySelectorAll('[data-plugin-row-progress]').forEach((node) => {
+      const pid = node.dataset.pluginRowProgress;
+      if (!op || op.target_id !== pid) return;
+      const info = formatUpdateOperationCopy(op);
+      const lbl = node.querySelector('[data-role="label"]');
+      const pct = node.querySelector('[data-role="pct"]');
+      const fill = node.querySelector('[data-role="fill"]');
+      if (lbl) lbl.textContent = info.label;
+      if (pct) pct.textContent = info.pctText;
+      if (fill) {
+        fill.classList.toggle('indeterminate', info.indeterminate);
+        fill.style.width = info.indeterminate ? '40%' : `${info.pct}%`;
+      }
+    });
+  }
+
+  function appendPluginRowFeedback(row, pluginId, activeOp) {
+    const isThisActive = Boolean(activeOp && activeOp.kind === 'plugin' && activeOp.target_id === pluginId);
+    const fb = state.catalogActionFeedback && state.catalogActionFeedback.pluginId === pluginId
+      ? state.catalogActionFeedback
+      : null;
+    if (!isThisActive && !fb) return;
+
+    const wrap = el('div', 'row-inline-feedback');
+    if (isThisActive) {
+      const info = formatUpdateOperationCopy(activeOp);
+      const prog = el('div', 'upload-progress');
+      prog.dataset.pluginRowProgress = pluginId;
+      const head = el('div', 'upload-progress-head');
+      const lbl = el('span', '', info.label);
+      lbl.dataset.role = 'label';
+      const pct = el('strong', '', info.pctText);
+      pct.dataset.role = 'pct';
+      head.append(lbl, pct);
+      const track = el('div', 'progress-track');
+      const fill = el('div', 'progress-fill' + (info.indeterminate ? ' indeterminate' : ''));
+      fill.dataset.role = 'fill';
+      fill.style.width = info.indeterminate ? '40%' : `${info.pct}%`;
+      track.appendChild(fill);
+      prog.append(head, track);
+      wrap.appendChild(prog);
+    }
+    if (fb && fb.message) {
+      const line = el('p', `status-line ${fb.kind === 'error' ? 'error' : 'success'}`, fb.message);
+      line.setAttribute('role', 'status');
+      wrap.appendChild(line);
+    }
+    row.appendChild(wrap);
+  }
+
+  function stopUpdateProgressPolling() {
+    if (state.updateProgressTimer) {
+      clearInterval(state.updateProgressTimer);
+      state.updateProgressTimer = null;
+    }
+  }
+
+  async function pollActiveOperationOnce() {
+    try {
+      const resp = await fetch('/api/hub/updates/status', { cache: 'no-store' });
+      if (!resp.ok) return;
+      state.updates = await resp.json();
+      renderCatalogOperationProgress();
+    } catch (_) {
+      /* ignore transient poll error */
+    }
+  }
+
+  async function installPluginFromCatalog(item) {
+    if (!item || !item.id || getActiveUpdateOperation()) return;
+    state.catalogActionFeedback = null;
+    state.updateOperationActive = {
+      kind: 'plugin',
+      target_id: item.id,
+      name: item.name || item.id,
+      version: item.latest_version || null,
+      stage: 'downloading',
+      progress: 0,
+      downloaded_bytes: 0,
+      total_bytes: item.size_bytes || null,
+    };
+    renderUpdatesUI();
+    renderManagePlugins();
+
+    stopUpdateProgressPolling();
+    state.updateProgressTimer = setInterval(pollActiveOperationOnce, 250);
+
+    try {
+      const resp = await fetch(`/api/hub/updates/plugins/${encodeURIComponent(item.id)}`, {
+        method: 'POST',
+        headers: HUB_HEADERS,
+      });
+      const result = await resp.json().catch(() => ({ error: `HTTP ${resp.status}` }));
+      if (!resp.ok) {
+        throw new Error(result.error || `HTTP ${resp.status}`);
+      }
+
+      const msgKey = result.staged ? 'updates_plugin_update_ok_staged' : 'updates_plugin_install_ok';
+      const msg = t(msgKey, {
+        name: result.name || item.name || item.id,
+        version: result.version || item.latest_version || '',
+      });
+      state.catalogActionFeedback = { pluginId: item.id, kind: 'success', message: msg };
+      state.health.restart_required = true;
+      updateHealthUI();
+      showToast(msg);
+      await fetchHealth();
+    } catch (error) {
+      const errMsg = error.message || 'Plugin update failed';
+      state.catalogActionFeedback = { pluginId: item.id, kind: 'error', message: errMsg };
+      showToast(errMsg, 'error');
+    } finally {
+      stopUpdateProgressPolling();
+      state.updateOperationActive = null;
+      await fetchUpdatesStatus();
+    }
+  }
+
+  async function fetchUpdatesStatus() {
+    try {
+      const resp = await fetch('/api/hub/updates/status', { cache: 'no-store' });
+      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+      state.updates = await resp.json();
+      renderUpdatesUI();
+      renderManagePlugins();
+      return state.updates;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  async function checkForUpdates({ manual = false } = {}) {
+    if (state.updatesChecking) return null;
+    state.updatesChecking = true;
+    renderUpdatesUI();
+    try {
+      const resp = await fetch('/api/hub/updates/check', {
+        method: 'POST',
+        headers: HUB_HEADERS,
+      });
+      const data = await resp.json().catch(() => ({ error: `HTTP ${resp.status}` }));
+      if (!resp.ok) throw new Error(data.error || `HTTP ${resp.status}`);
+      state.updates = data;
+      if (manual && data.error) {
+        showToast(data.error, 'error');
+      }
+      return data;
+    } catch (error) {
+      if (manual) showToast(error.message, 'error');
+      return null;
+    } finally {
+      state.updatesChecking = false;
+      renderUpdatesUI();
+      renderManagePlugins();
+    }
+  }
+
+  async function pollHubCoreReconnect(oldInstanceId) {
+    const deadline = Date.now() + 150000;
+    while (Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      try {
+        const healthResp = await fetch('/api/hub/health', { cache: 'no-store' });
+        if (healthResp.ok) {
+          const health = await healthResp.json();
+          if (health.app === 'tools-hub' && health.status === 'ok' && health.instance_id !== oldInstanceId) {
+            window.location.reload();
+            return true;
+          }
+        }
+      } catch (_) { /* server is restarting */ }
+    }
+    state.hubCoreReconnecting = false;
+    state.hubCoreReconnectPort = null;
+    renderUpdatesUI();
+    throw new Error(t('hub_update_timeout'));
+  }
+
+  async function updateHubCore() {
+    const hub = (state.updates && state.updates.hub) || {};
+    if (!hub.update_available || !hub.self_update_supported || state.activeTasks.size > 0 || getActiveUpdateOperation() || state.hubCoreReconnecting) {
+      return;
+    }
+    const targetVersion = hub.latest_version || '';
+    const ok = await showConfirmModal({
+      title: t('hub_update_confirm_title', { version: targetVersion }),
+      body: t('hub_update_confirm_body'),
+      confirmLabel: t('btn_update_hub', { version: targetVersion }),
+      danger: false,
+    });
+    if (!ok) return;
+
+    state.catalogActionFeedback = null;
+    state.updateOperationActive = {
+      kind: 'hub',
+      target_id: 'hub',
+      name: t('hub_core_title'),
+      version: targetVersion || null,
+      stage: 'downloading',
+      progress: 0,
+      downloaded_bytes: 0,
+      total_bytes: hub.size_bytes || null,
+    };
+    renderUpdatesUI();
+    renderManagePlugins();
+
+    stopUpdateProgressPolling();
+    state.updateProgressTimer = setInterval(pollActiveOperationOnce, 250);
+
+    const oldInstanceId = state.health.instance_id;
+    try {
+      const resp = await fetch('/api/hub/updates/core', {
+        method: 'POST',
+        headers: HUB_HEADERS,
+      });
+      const result = await resp.json().catch(() => ({ error: `HTTP ${resp.status}` }));
+      if (!resp.ok) {
+        throw new Error(result.error || `HTTP ${resp.status}`);
+      }
+
+      stopUpdateProgressPolling();
+      state.updateOperationActive = null;
+      state.hubCoreReconnecting = true;
+      state.hubCoreReconnectPort = result.port || window.location.port || null;
+      if (state.sse) state.sse.close();
+      stopFallbackPolling();
+      renderUpdatesUI();
+      showToast(t('hub_reconnecting_title'), 'warn');
+
+      await pollHubCoreReconnect(result.instance_id || oldInstanceId);
+    } catch (error) {
+      const errMsg = error.message || 'Hub core update failed';
+      state.catalogActionFeedback = { pluginId: 'hub', kind: 'error', message: errMsg };
+      showToast(errMsg, 'error');
+    } finally {
+      stopUpdateProgressPolling();
+      state.updateOperationActive = null;
+      if (!state.hubCoreReconnecting) {
+        await fetchUpdatesStatus();
+      }
+    }
+  }
+
+  async function initUpdates() {
+    const data = await fetchUpdatesStatus();
+    if (data && data.last_core_update && data.last_core_update.status === 'rolled_back') {
+      showToast(t('hub_update_result_rollback_title'), 'warn');
+    }
+    if (data && data.auto_check_enabled && !data.last_checked_at && !data.checking) {
+      checkForUpdates({ manual: false });
+    }
+  }
+
+  const checkUpdatesBtn = $('btn-check-updates');
+  if (checkUpdatesBtn) {
+    checkUpdatesBtn.addEventListener('click', () => checkForUpdates({ manual: true }));
+  }
+
+  const updateHubCoreBtn = $('btn-update-hub-core');
+  if (updateHubCoreBtn) {
+    updateHubCoreBtn.addEventListener('click', updateHubCore);
+  }
+
   function renderManagePlugins() {
     const list = $('manage-plugins-list');
     list.replaceChildren();
@@ -741,8 +1477,11 @@
       return;
     }
 
+    const activeOp = getActiveUpdateOperation();
     state.plugins.forEach((plugin) => {
       const row = el('div', 'storage-row');
+      row.dataset.pluginId = plugin.id;
+      const updateInfo = findUpdatePlugin(plugin.id);
 
       const main = el('div', 'storage-row-main');
       const icon = el('span', 'tool-badge-icon', pluginShortCode(plugin));
@@ -754,12 +1493,67 @@
         el('strong', '', `${plugin.name} (v${plugin.version})`),
         el('small', '', `${plugin.id} • ${plugin.url_prefix}/`)
       );
+      if (updateInfo && !updateInfo.compatible && updateInfo.compatibility_reason) {
+        copy.appendChild(el('div', 'compat-notice', `${t('updates_compat_prefix')}${updateInfo.compatibility_reason}`));
+      }
       main.append(icon, copy);
 
       const actions = el('div', 'row-actions');
       actions.appendChild(
         el('span', plugin.loaded ? 'tag ok' : 'tag danger', plugin.loaded ? t('tag_ready') : t('tag_failed'))
       );
+
+      if (updateInfo) {
+        if (updateInfo.status === 'pending_restart' || updateInfo.pending_restart) {
+          actions.appendChild(el('span', 'tag warn', t('updates_tag_pending_restart')));
+        } else if (updateInfo.status === 'incompatible') {
+          actions.appendChild(el('span', 'tag warn', t('updates_tag_incompatible')));
+        } else if (updateInfo.status === 'update_available') {
+          actions.appendChild(el('span', 'tag warn', t('updates_tag_available', { version: updateInfo.latest_version })));
+        } else if (updateInfo.status === 'up_to_date') {
+          actions.appendChild(el('span', 'tag ok', t('updates_tag_up_to_date')));
+        } else if (updateInfo.status === 'local_only') {
+          actions.appendChild(el('span', 'tag', t('updates_tag_local_only')));
+        }
+        if (isSafeHttpUrl(updateInfo.release_url)) {
+          const notesLink = el('a', 'btn btn-ghost btn-sm', t('btn_release_notes'));
+          notesLink.href = updateInfo.release_url;
+          notesLink.target = '_blank';
+          notesLink.rel = 'noopener noreferrer';
+          actions.appendChild(notesLink);
+        }
+      }
+
+      const isThisActive = Boolean(activeOp && activeOp.kind === 'plugin' && activeOp.target_id === plugin.id);
+      if (!plugin.bundled && updateInfo && !updateInfo.pending_restart) {
+        if (!updateInfo.compatible && updateInfo.latest_version) {
+          const updateBtn = el(
+            'button',
+            'btn btn-accent btn-sm',
+            t('btn_update_plugin', { version: updateInfo.latest_version })
+          );
+          updateBtn.type = 'button';
+          updateBtn.dataset.pluginUpdate = plugin.id;
+          updateBtn.disabled = true;
+          if (updateInfo.compatibility_reason) {
+            updateBtn.title = `${t('updates_compat_prefix')}${updateInfo.compatibility_reason}`;
+          }
+          actions.appendChild(updateBtn);
+        } else if (updateInfo.can_update) {
+          const updateBtn = el(
+            'button',
+            'btn btn-accent btn-sm',
+            isThisActive
+              ? t('btn_updating_plugin')
+              : t('btn_update_plugin', { version: updateInfo.latest_version })
+          );
+          updateBtn.type = 'button';
+          updateBtn.dataset.pluginUpdate = plugin.id;
+          updateBtn.disabled = Boolean(activeOp);
+          updateBtn.addEventListener('click', () => installPluginFromCatalog(updateInfo));
+          actions.appendChild(updateBtn);
+        }
+      }
 
       if (plugin.loaded) {
         const ext = el('a', 'btn btn-ghost btn-sm', t('btn_new_tab'));
@@ -774,11 +1568,13 @@
       } else {
         const uninstallBtn = el('button', 'btn btn-danger-soft btn-sm', t('btn_uninstall'));
         uninstallBtn.type = 'button';
+        uninstallBtn.disabled = isThisActive;
         uninstallBtn.addEventListener('click', () => handleUninstallPlugin(plugin, uninstallBtn));
         actions.appendChild(uninstallBtn);
       }
 
       row.append(main, actions);
+      appendPluginRowFeedback(row, plugin.id, activeOp);
       list.appendChild(row);
     });
   }
@@ -1015,6 +1811,7 @@
       replaceTasks(data.tasks || []);
       renderGlobalTaskBar();
       renderRailTools();
+      renderUpdatesUI();
     } catch (_) {
       /* ignore transient poll error */
     }
@@ -1055,6 +1852,7 @@
           }
           renderGlobalTaskBar();
           renderRailTools();
+          renderUpdatesUI();
         } catch (_) { /* ignore malformed frame */ }
       });
 
@@ -1064,6 +1862,7 @@
           upsertTask(data.task);
           renderGlobalTaskBar();
           renderRailTools();
+          renderUpdatesUI();
         } catch (_) { /* ignore malformed frame */ }
       });
 
@@ -1489,6 +2288,8 @@
       if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
       const data = await resp.json();
       state.health = {
+        version: data.version || null,
+        adapter_version: data.adapter_version || null,
         instance_id: data.instance_id || null,
         restart_required: Boolean(data.restart_required),
         can_restart: Boolean(data.can_restart),
@@ -1496,6 +2297,7 @@
       };
       $('rail-status-dot').classList.remove('offline');
       updateHealthUI();
+      renderUpdatesUI();
     } catch (_) {
       $('rail-status-dot').classList.add('offline');
       $('rail-server-label').textContent = t('offline');
@@ -1617,6 +2419,7 @@
     fetchHealth();
     fetchPlugins();
     connectEvents();
+    initUpdates();
   }
 
   init();

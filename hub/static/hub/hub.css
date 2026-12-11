@@ -421,6 +421,50 @@ a { color: inherit; text-decoration: none; }
   background: color-mix(in srgb, var(--warning) 24%, transparent);
 }
 
+.btn-accent-soft {
+  background: var(--accent-soft);
+  border-color: color-mix(in srgb, var(--accent) 35%, transparent);
+  color: var(--accent);
+}
+
+.btn-accent-soft:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--accent) 22%, transparent);
+}
+
+.update-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--accent);
+  flex: none;
+}
+
+.hub-core-badge {
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+
+.updates-subhead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.compat-notice {
+  color: var(--warning);
+  font-size: 11.5px;
+  margin-top: 2px;
+}
+
+.row-inline-feedback {
+  flex-basis: 100%;
+  display: grid;
+  gap: 6px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--border);
+}
+
 .btn-danger-soft {
   background: var(--danger-soft);
   border-color: color-mix(in srgb, var(--danger) 30%, transparent);
@@ -603,6 +647,60 @@ a { color: inherit; text-decoration: none; }
   display: block;
   font-size: 12px;
   color: var(--text-soft);
+}
+
+.reconnecting-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 12px 20px;
+  border-bottom: 1px solid color-mix(in srgb, var(--accent) 40%, var(--border));
+  background: var(--accent-soft);
+  flex: none;
+}
+
+.reconnecting-banner strong {
+  display: block;
+  font-size: 13px;
+}
+
+.reconnecting-banner span {
+  display: block;
+  font-size: 12px;
+  color: var(--text-soft);
+}
+
+.update-result-banner {
+  padding: 12px 14px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border);
+  background: var(--bg-elevated);
+}
+
+.update-result-banner.success {
+  border-color: color-mix(in srgb, var(--success) 40%, var(--border));
+  background: var(--success-soft);
+}
+
+.update-result-banner.rollback {
+  border-color: color-mix(in srgb, var(--danger) 45%, var(--border));
+  background: var(--danger-soft);
+}
+
+.update-result-copy {
+  display: grid;
+  gap: 2px;
+}
+
+.update-result-copy strong {
+  font-size: 13px;
+}
+
+.update-result-copy span {
+  font-size: 12px;
+  color: var(--text-soft);
+  overflow-wrap: anywhere;
 }
 
 .card {

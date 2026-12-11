@@ -187,6 +187,8 @@ def recover_interrupted_installs(plugins_root):
         path = os.path.join(plugins_root, entry)
         if entry.startswith(".install-"):
             _remove_tree(path)
+        elif entry.startswith((".upload-", ".remote-")):
+            _remove_marker(path)
         elif entry.startswith(".backup-"):
             plugin_id = entry[len(".backup-"):].rsplit("-", 1)[0]
             target = os.path.join(plugins_root, plugin_id)
@@ -217,7 +219,7 @@ def recover_interrupted_installs(plugins_root):
                 _remove_marker(path)
 
 
-def install_plugin_archive(zip_path, plugins_root, bundled_root):
+def install_plugin_archive(zip_path, plugins_root, bundled_root, expected_plugin_id=None):
     """Validate and install a plugin ZIP; return its manifest. The Hub must restart to load it."""
     try:
         archive = zipfile.ZipFile(zip_path)
@@ -225,6 +227,10 @@ def install_plugin_archive(zip_path, plugins_root, bundled_root):
         raise PluginInstallError("file is not a valid ZIP") from error
     with archive, _install_lock:
         plugin_id = _archive_root(archive)
+        if expected_plugin_id is not None and plugin_id != expected_plugin_id:
+            raise PluginInstallError(
+                f"archive plugin id '{plugin_id}' does not match expected '{expected_plugin_id}'"
+            )
         installed = discover_plugins([bundled_root, plugins_root])
         bundled = os.path.normcase(os.path.abspath(bundled_root))
         if any(p.get("id") == plugin_id and os.path.normcase(os.path.dirname(p["_dir"])) == bundled for p in installed):

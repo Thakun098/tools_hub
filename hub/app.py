@@ -20,11 +20,29 @@ from hub.plugin_install import (
     recover_interrupted_installs,
     uninstall_plugin,
 )
-from hub.plugin_loader import discover_plugins, load_all_plugins
+from hub.plugin_loader import PLUGIN_ADAPTER_VERSION, discover_plugins, load_all_plugins
+from hub.version import HUB_VERSION
 from hub.services.licenses import collect_plugin_licenses, read_plugin_license_file
 from hub.services.process import get_default_process_group
 from hub.services.storage import cleanup_storage, get_storage_summary, read_log_tail
 from hub.services.tasks import HubTaskRegistry
+from hub.services.updates import (
+    DEFAULT_MANIFEST_URL,
+    DOWNLOAD_TIMEOUT_SECONDS,
+    MANIFEST_FETCH_TIMEOUT_SECONDS,
+    MAX_MANIFEST_BYTES,
+    MAX_PLUGIN_DOWNLOAD_BYTES,
+    CoreArchiveError,
+    CoreUpdateLaunchError,
+    HubUpdateService,
+    ManifestValidationError,
+    UpdateConflictError,
+    UpdateDownloadError,
+    UpdateIntegrityError,
+    UpdateNotFoundError,
+    recover_core_updates,
+    spawn_detached_core_updater,
+)
 
 MAX_PLUGIN_UPLOAD_BYTES = 2 * 1024 ** 3
 UPLOAD_CHUNK_BYTES = 256 * 1024
@@ -166,6 +184,10 @@ def create_app(config=None):
     )
     flask_app.config.update(config)
     recover_interrupted_installs(paths.external_plugins)
+    last_core_update = recover_core_updates(
+        paths.runtime_root,
+        result_path=flask_app.config.get("HUB_CORE_UPDATE_RESULT_PATH"),
+    )
     plugins = discover_plugins([paths.bundled_plugins, paths.external_plugins])
     load_all_plugins(flask_app, plugins, paths)
     flask_app.extensions["hub_paths"] = paths
@@ -181,6 +203,32 @@ def create_app(config=None):
         "restart_required": False,
     }
 
+    def _plugin_install_success_payload(manifest, source="upload"):
+        with lifecycle_lock:
+            lifecycle_state["restart_required"] = True
+        task_registry.publish({"type": "hub_state", "restart_required": True})
+        updates = flask_app.extensions.get("hub_updates")
+        if updates is not None and hasattr(updates, "mark_plugin_pending"):
+            updates.mark_plugin_pending(
+                manifest["id"],
+                manifest["version"],
+                staged=bool(manifest.get("_staged")),
+            )
+        logging.getLogger("hub").info(
+            "Installed plugin %s v%s (%s); restart required",
+            manifest["id"],
+            manifest["version"],
+            source,
+        )
+        payload = {
+            "id": manifest["id"],
+            "name": manifest.get("name", manifest["id"]),
+            "version": manifest["version"],
+            "restart_required": True,
+        }
+        if manifest.get("_staged"):
+            payload["staged"] = True
+        return payload
     def _plugin_display_name(plugin_id):
         for plugin in plugins:
             if plugin.get("id") == plugin_id:
@@ -283,19 +331,7 @@ def create_app(config=None):
             except OSError:
                 pass
 
-        with lifecycle_lock:
-            lifecycle_state["restart_required"] = True
-        task_registry.publish({"type": "hub_state", "restart_required": True})
-        logging.getLogger("hub").info("Installed plugin %s v%s; restart required", manifest["id"], manifest["version"])
-        payload = {
-            "id": manifest["id"],
-            "name": manifest.get("name", manifest["id"]),
-            "version": manifest["version"],
-            "restart_required": True,
-        }
-        if manifest.get("_staged"):
-            payload["staged"] = True
-        return jsonify(payload)
+        return jsonify(_plugin_install_success_payload(manifest, source="upload"))
 
     @flask_app.delete("/api/hub/plugins/<plugin_id>")
     def hub_uninstall_plugin(plugin_id):
@@ -492,6 +528,176 @@ def create_app(config=None):
             return jsonify(error="License file not found"), 404
         return jsonify(plugin_id=plugin_id, filename=filename, content=content)
 
+    hub_version = str(flask_app.config.get("HUB_VERSION") or HUB_VERSION)
+    is_testing = bool(flask_app.config.get("TESTING"))
+    update_service = flask_app.config.get("HUB_UPDATE_SERVICE") or HubUpdateService(
+        hub_version=hub_version,
+        adapter_version=PLUGIN_ADAPTER_VERSION,
+        plugins_provider=lambda: plugins,
+        active_tasks_provider=lambda: [_plugin_display_name(pid) for pid in task_registry.active_plugin_ids()],
+        manifest_url=flask_app.config.get("HUB_UPDATE_MANIFEST_URL", DEFAULT_MANIFEST_URL),
+        allowed_base_url=flask_app.config.get("HUB_UPDATE_BASE_URL") if is_testing else None,
+        allow_test_http=is_testing,
+        offline_mode=flask_app.config.get("HUB_UPDATE_OFFLINE"),
+        timeout_seconds=flask_app.config.get("HUB_UPDATE_TIMEOUT_SECONDS", MANIFEST_FETCH_TIMEOUT_SECONDS),
+        download_timeout_seconds=flask_app.config.get("HUB_UPDATE_DOWNLOAD_TIMEOUT_SECONDS", DOWNLOAD_TIMEOUT_SECONDS),
+        max_manifest_bytes=flask_app.config.get("HUB_UPDATE_MAX_MANIFEST_BYTES", MAX_MANIFEST_BYTES),
+        max_download_bytes=flask_app.config.get("HUB_UPDATE_MAX_DOWNLOAD_BYTES", MAX_PLUGIN_DOWNLOAD_BYTES),
+        is_frozen=flask_app.config.get("HUB_IS_FROZEN"),
+        last_core_update=last_core_update,
+        runtime_root=paths.runtime_root,
+        core_update_result_path=flask_app.config.get("HUB_CORE_UPDATE_RESULT_PATH"),
+    )
+    flask_app.extensions["hub_updates"] = update_service
+
+    class _CoreLifecycleAbort(Exception):
+        def __init__(self, payload, status_code):
+            super().__init__(payload.get("error", "Lifecycle transition aborted"))
+            self.payload = payload
+            self.status_code = status_code
+
+    def _read_saved_port_file():
+        try:
+            with open(os.path.join(paths.runtime_root, "hub_port.txt"), encoding="utf-8") as handle:
+                port_num = int(handle.read().strip())
+        except (OSError, ValueError):
+            return None
+        return port_num if 1 <= port_num <= 65535 else None
+
+    def _resolve_hub_port():
+        host_port = None
+        if request.host:
+            try:
+                host_port = urlsplit(f"//{request.host}").port
+            except ValueError:
+                host_port = None
+        for candidate in (
+            flask_app.config.get("HUB_PORT"),
+            os.environ.get("PORT"),
+            _read_saved_port_file(),
+            host_port,
+            request.environ.get("SERVER_PORT"),
+        ):
+            if candidate is None or candidate == "":
+                continue
+            try:
+                port_num = int(candidate)
+            except (TypeError, ValueError):
+                continue
+            if 1 <= port_num <= 65535:
+                return port_num
+        return None
+
+    @flask_app.get("/api/hub/updates/status")
+    def hub_updates_status():
+        return jsonify(update_service.get_status())
+
+    @flask_app.post("/api/hub/updates/check")
+    def hub_updates_check():
+        if not _is_trusted_local_request():
+            return jsonify(error="Request refused: update checks can only be triggered from the Tools Hub page"), 403
+        return jsonify(update_service.check_for_updates(force=True))
+
+    @flask_app.post("/api/hub/updates/plugins/<plugin_id>")
+    def hub_updates_install_plugin(plugin_id):
+        if not _is_trusted_local_request():
+            return jsonify(error="Request refused: plugin updates can only be triggered from the Tools Hub page"), 403
+        active_pids = task_registry.active_plugin_ids()
+        if active_pids:
+            names = ", ".join(_plugin_display_name(pid) for pid in active_pids)
+            return jsonify(error=f"{names} is still working. Let it finish or cancel it before updating."), 409
+        try:
+            manifest = update_service.install_plugin_from_catalog(
+                plugin_id,
+                external_plugins_dir=paths.external_plugins,
+                bundled_plugins_dir=paths.bundled_plugins,
+                runtime_root=paths.runtime_root,
+            )
+        except UpdateConflictError as error:
+            return jsonify(error=str(error)), 409
+        except UpdateNotFoundError as error:
+            return jsonify(error=str(error)), 404
+        except (ManifestValidationError, UpdateIntegrityError, PluginInstallError) as error:
+            return jsonify(error=str(error)), 400
+        except UpdateDownloadError as error:
+            return jsonify(error=str(error)), 502
+        return jsonify(_plugin_install_success_payload(manifest, source="catalog"))
+
+    @flask_app.post("/api/hub/updates/core")
+    def hub_updates_apply_core():
+        if not _is_trusted_local_request():
+            return jsonify(error="Request refused: Hub core updates can only be triggered from the Tools Hub page"), 403
+        active_pids = task_registry.active_plugin_ids()
+        if active_pids:
+            names = ", ".join(_plugin_display_name(pid) for pid in active_pids)
+            return jsonify(error=f"{names} is still working. Let it finish or cancel it before updating."), 409
+        with lifecycle_lock:
+            if lifecycle_state["shutdown_requested"]:
+                return jsonify(error="Tools Hub is already shutting down."), 409
+        if not update_service.is_frozen:
+            return jsonify(
+                error="Hub core self-update only applies to packaged portable builds (cannot self-update when running from source)."
+            ), 409
+
+        handoff_callback = flask_app.config.get("HUB_CORE_UPDATE_HANDOFF")
+        shutdown_callback = flask_app.config.get("HUB_SHUTDOWN")
+        if handoff_callback is None and not callable(shutdown_callback):
+            return jsonify(error="Hub core update is only available when Tools Hub was started by its launcher"), 501
+
+        port = _resolve_hub_port()
+        if port is None:
+            return jsonify(error="Could not determine Tools Hub listening port for update handoff"), 500
+
+        launch_args = sys.argv[1:] if getattr(sys, "frozen", False) else []
+
+        def execute_handoff(handoff_context):
+            def do_handoff():
+                if callable(handoff_callback):
+                    handoff_callback(handoff_context)
+                else:
+                    spawn_detached_core_updater(handoff_context)
+                if callable(shutdown_callback):
+                    shutdown_callback()
+
+            payload, status_code = _execute_lifecycle_transition(
+                "update", do_handoff, "shutdown_requested", "shutting_down", force=False
+            )
+            if status_code != 200:
+                raise _CoreLifecycleAbort(payload, status_code)
+            return payload
+
+        try:
+            handoff_context, lifecycle_payload = update_service.apply_core_update(
+                runtime_root=paths.runtime_root,
+                resource_root=paths.resource_root,
+                port=port,
+                launch_args=launch_args,
+                result_path=flask_app.config.get("HUB_CORE_UPDATE_RESULT_PATH"),
+                handoff_executor=execute_handoff,
+            )
+        except _CoreLifecycleAbort as error:
+            return jsonify(error.payload), error.status_code
+        except UpdateConflictError as error:
+            return jsonify(error=str(error)), 409
+        except UpdateNotFoundError as error:
+            return jsonify(error=str(error)), 404
+        except (ManifestValidationError, UpdateIntegrityError, CoreArchiveError) as error:
+            return jsonify(error=str(error)), 400
+        except UpdateDownloadError as error:
+            return jsonify(error=str(error)), 502
+        except CoreUpdateLaunchError as error:
+            return jsonify(error=str(error)), 500
+
+        return jsonify(
+            status="updating",
+            from_version=handoff_context["from_version"],
+            to_version=handoff_context["to_version"],
+            instance_id=(lifecycle_payload or {}).get("instance_id", instance_id),
+            port=handoff_context["port"],
+            staging_dir=handoff_context["staging_dir"],
+            restart_required=True,
+        )
+
     @flask_app.route("/api/hub/health")
     def hub_health():
         loaded = [plugin["id"] for plugin in plugins if plugin.get("_loaded")]
@@ -500,6 +706,8 @@ def create_app(config=None):
         return jsonify(
             app="tools-hub",
             status="ok",
+            version=hub_version,
+            adapter_version=PLUGIN_ADAPTER_VERSION,
             instance_id=instance_id,
             plugins_loaded=len(loaded),
             loaded_plugin_ids=loaded,

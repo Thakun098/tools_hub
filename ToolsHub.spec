@@ -24,6 +24,7 @@ HUB_DIR = ROOT / "hub"
 datas = [
     (str(HUB_DIR / "templates"), os.path.join("hub", "templates")),
     (str(HUB_DIR / "static"), os.path.join("hub", "static")),
+    (str(HUB_DIR / "services" / "core_updater.ps1"), os.path.join("hub", "services")),
 ]
 
 a = Analysis(
