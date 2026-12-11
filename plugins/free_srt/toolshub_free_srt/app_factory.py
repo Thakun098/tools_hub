@@ -1,7 +1,9 @@
 """Factory helpers used by the Tools Hub adapter."""
 
 import os
-from flask import Flask
+from urllib.parse import urlsplit
+
+from flask import Flask, jsonify, request
 
 from toolshub_free_srt.runtime import Runtime
 
@@ -65,6 +67,36 @@ def register_routes(target, runtime):
     register_editor_routes(target, runtime)
 
 
+def _is_loopback_host(host):
+    try:
+        parsed = urlsplit(f"//{host}")
+    except ValueError:
+        return False
+    return (
+        not parsed.username
+        and not parsed.password
+        and not parsed.path
+        and not parsed.query
+        and not parsed.fragment
+        and parsed.hostname in {"127.0.0.1", "localhost", "::1"}
+    )
+
+
+def _is_same_origin_local_request():
+    if not _is_loopback_host(request.host):
+        return False
+    if request.headers.get("Sec-Fetch-Site", "").strip().lower() == "cross-site":
+        return False
+    origin = request.headers.get("Origin")
+    if origin is None:
+        return True
+    try:
+        parsed = urlsplit(origin)
+    except ValueError:
+        return False
+    return parsed.scheme in {"http", "https"} and parsed.netloc.lower() == request.host.lower()
+
+
 def create_runtime_app(config, *, name):
     runtime = create_runtime(config)
     app = Flask(
@@ -73,6 +105,15 @@ def create_runtime_app(config, *, name):
         static_folder=os.path.join(runtime.RESOURCE_DIR, "static"),
         static_url_path=(runtime.URL_PREFIX + "/static") if runtime.URL_PREFIX else "/static",
     )
+
+    @app.before_request
+    def protect_local_mutations():
+        if request.method in {"GET", "HEAD", "OPTIONS"}:
+            return None
+        if not _is_same_origin_local_request():
+            return jsonify(error="Request refused: cross-origin requests are not allowed"), 403
+        return None
+
     register_routes(app, runtime)
     app.extensions["free_srt_runtime"] = runtime
     return app

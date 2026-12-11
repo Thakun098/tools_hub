@@ -76,7 +76,7 @@ class PluginApiTest(unittest.TestCase):
             headers={"Origin": "https://malicious.example", "Sec-Fetch-Site": "cross-site"},
         )
         self.assertEqual(response.status_code, 403)
-        self.assertIn("เว็บไซต์ภายนอก", response.get_json()["error"])
+        self.assertIn("cross-origin", response.get_json()["error"].lower())
 
     def test_conversion_api_removes_metadata(self):
         upload_id = self._upload(png_bytes(), "ภาพตัวอย่าง.png")

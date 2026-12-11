@@ -92,14 +92,50 @@ def configure_logging(runtime_root):
         logger.addHandler(console)
 
 
+def _is_loopback_host(host):
+    try:
+        parsed = urlsplit(f"//{host}")
+    except ValueError:
+        return False
+    return (
+        not parsed.username
+        and not parsed.password
+        and not parsed.path
+        and not parsed.query
+        and not parsed.fragment
+        and parsed.hostname in {"127.0.0.1", "localhost", "::1"}
+    )
+
+
 def _is_trusted_local_request():
     """Block other websites and DNS-rebinding pages from driving privileged Hub endpoints."""
-    if urlsplit(f"//{request.host}").hostname not in {"127.0.0.1", "localhost", "::1"}:
+    if not _is_loopback_host(request.host):
         return False
-    origin = urlsplit(request.headers.get("Origin", ""))
+    if request.headers.get("Sec-Fetch-Site", "").strip().lower() == "cross-site":
+        return False
+    try:
+        origin = urlsplit(request.headers.get("Origin", ""))
+    except ValueError:
+        return False
     if origin.scheme != "http" or origin.netloc.lower() != request.host.lower():
         return False
     return request.headers.get("X-Tools-Hub") == "1"
+
+
+def _is_same_origin_local_request():
+    """Enforce Tier 2 boundary on non-Hub mutating routes (including mounted Plugins)."""
+    if not _is_loopback_host(request.host):
+        return False
+    if request.headers.get("Sec-Fetch-Site", "").strip().lower() == "cross-site":
+        return False
+    origin = request.headers.get("Origin")
+    if origin is None:
+        return True
+    try:
+        parsed = urlsplit(origin)
+    except ValueError:
+        return False
+    return parsed.scheme in {"http", "https"} and parsed.netloc.lower() == request.host.lower()
 
 
 def _stream_upload_to_file(upload, dest_path, max_bytes):
@@ -150,6 +186,28 @@ def create_app(config=None):
             if plugin.get("id") == plugin_id:
                 return plugin.get("name", plugin_id)
         return plugin_id
+
+    @flask_app.before_request
+    def enforce_local_security_boundary():
+        if request.method in {"GET", "HEAD", "OPTIONS"}:
+            return None
+        if request.path.startswith("/api/hub/"):
+            if not _is_trusted_local_request():
+                return jsonify(error="Request refused: privileged Tools Hub actions require a same-origin Hub request"), 403
+            return None
+        if not _is_same_origin_local_request():
+            return jsonify(error="Request refused: cross-origin requests are not allowed"), 403
+        return None
+
+    @flask_app.after_request
+    def apply_default_framing_headers(response):
+        response.headers.setdefault("X-Frame-Options", "SAMEORIGIN")
+        csp = response.headers.get("Content-Security-Policy")
+        if not csp:
+            response.headers["Content-Security-Policy"] = "frame-ancestors 'self'"
+        elif "frame-ancestors" not in csp.lower():
+            response.headers["Content-Security-Policy"] = f"{csp.rstrip(' ;')}; frame-ancestors 'self'"
+        return response
 
     @flask_app.errorhandler(413)
     def handle_payload_too_large(error):

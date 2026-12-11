@@ -227,6 +227,40 @@ class HubServicesAndLifecycleTest(unittest.TestCase):
         self.assertEqual(logs["lines"], ["line2", "line3"])
         self.assertEqual(client.get("/api/hub/logs?file=../secret.txt").status_code, 400)
 
+    def test_storage_cleanup_rejects_non_finite_max_age_hours(self):
+        app = self.make_app()
+        client = app.test_client()
+        paths = app.extensions["hub_paths"]
+
+        recent_upload = os.path.join(paths.plugin_uploads("demo"), "recent.bin")
+        recent_output = os.path.join(paths.plugin_outputs("demo"), "recent.srt")
+        for path, data in ((recent_upload, b"upload"), (recent_output, b"output")):
+            with open(path, "wb") as handle:
+                handle.write(data)
+
+        for raw_value in ("NaN", "Infinity", "-Infinity", '"NaN"', '"Infinity"', '"-Infinity"'):
+            with self.subTest(max_age_hours=raw_value):
+                response = client.post(
+                    "/api/hub/storage/cleanup",
+                    data=f'{{"categories": ["outputs", "uploads"], "max_age_hours": {raw_value}}}',
+                    content_type="application/json",
+                    headers=LOCAL_HEADERS,
+                )
+                self.assertEqual(response.status_code, 400)
+                self.assertIn("error", response.get_json())
+                self.assertTrue(os.path.exists(recent_upload))
+                self.assertTrue(os.path.exists(recent_output))
+
+        zero_response = client.post(
+            "/api/hub/storage/cleanup",
+            json={"categories": ["outputs", "uploads"], "max_age_hours": 0},
+            headers=LOCAL_HEADERS,
+        )
+        self.assertEqual(zero_response.status_code, 200)
+        self.assertEqual(zero_response.get_json()["deleted_files"], 2)
+        self.assertFalse(os.path.exists(recent_upload))
+        self.assertFalse(os.path.exists(recent_output))
+
     def test_staged_windows_upgrade_and_recovery_before_load(self):
         app = self.make_app()
         client = app.test_client()

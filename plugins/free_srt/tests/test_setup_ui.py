@@ -169,3 +169,38 @@ def test_build_paxa_runtime_bundles_notices_and_parses_cleanly():
             check=False,
         )
         assert proc.returncode == 0, f"PowerShell parse failed: {proc.stderr}"
+
+
+def test_standalone_rejects_cross_origin_and_non_loopback_mutations(tmp_path):
+    from app import create_app as create_standalone_app
+
+    standalone = create_standalone_app({"APP_DIR": str(tmp_path), "TESTING": True})
+    client = standalone.test_client()
+
+    blocked_cases = [
+        {"headers": {"Sec-Fetch-Site": "cross-site"}},
+        {"headers": {"Origin": "https://evil.example"}},
+        {"headers": {"Origin": "http://localhost:9999"}},
+        {"headers": {"Origin": "null"}},
+        {"base_url": "http://evil.example", "headers": {"Origin": "http://evil.example"}},
+        {"base_url": "http://evil.example"},
+    ]
+    for kwargs in blocked_cases:
+        resp = client.put("/api/preferences", json={"engine": "paxa"}, **kwargs)
+        assert resp.status_code == 403
+
+    same_origin = client.put(
+        "/api/preferences",
+        json={"engine": "paxa"},
+        base_url="http://127.0.0.1:8765",
+        headers={"Origin": "http://127.0.0.1:8765", "Sec-Fetch-Site": "same-origin"},
+    )
+    assert same_origin.status_code == 200
+
+    assert (
+        client.get(
+            "/api/models",
+            headers={"Origin": "https://evil.example", "Sec-Fetch-Site": "cross-site"},
+        ).status_code
+        == 200
+    )

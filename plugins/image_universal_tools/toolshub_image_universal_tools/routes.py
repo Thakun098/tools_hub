@@ -1,7 +1,6 @@
 """Flask routes for Image Universal Tools."""
 
 import os
-from urllib.parse import urlsplit
 
 from flask import jsonify, render_template, request, send_file
 
@@ -18,26 +17,12 @@ def attach_routes(blueprint, runtime):
         response.headers.setdefault(
             "Content-Security-Policy",
             "default-src 'self'; img-src 'self' blob: data:; style-src 'self'; "
-            "script-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'",
+            "script-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'self'",
         )
         response.headers.setdefault("Referrer-Policy", "no-referrer")
         response.headers.setdefault("X-Content-Type-Options", "nosniff")
-        response.headers.setdefault("X-Frame-Options", "DENY")
+        response.headers.setdefault("X-Frame-Options", "SAMEORIGIN")
         return response
-
-    @blueprint.before_request
-    def protect_local_mutations():
-        if request.method in {"GET", "HEAD", "OPTIONS"}:
-            return None
-        if request.headers.get("Sec-Fetch-Site", "").lower() == "cross-site":
-            return _json_error("ไม่อนุญาตคำขอจากเว็บไซต์ภายนอก", 403)
-        origin = request.headers.get("Origin")
-        if not origin:
-            return None
-        parsed = urlsplit(origin)
-        if parsed.scheme not in {"http", "https"} or parsed.netloc.lower() != request.host.lower():
-            return _json_error("ไม่อนุญาตคำขอจากเว็บไซต์ภายนอก", 403)
-        return None
 
     @blueprint.get("/")
     def index():

@@ -1,5 +1,6 @@
 """Disk usage diagnostics, safe cache/output cleanup, and log tail reader."""
 
+import math
 import os
 import re
 import shutil
@@ -113,6 +114,8 @@ def cleanup_storage(
         max_age_hours = float(max_age_hours)
     except (TypeError, ValueError) as error:
         raise ValueError("max_age_hours must be a number") from error
+    if not math.isfinite(max_age_hours):
+        raise ValueError("max_age_hours must be a finite number")
     if max_age_hours < 0:
         raise ValueError("max_age_hours must be >= 0")
 
