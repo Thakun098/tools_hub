@@ -438,6 +438,275 @@ class HubServicesAndLifecycleTest(unittest.TestCase):
         with open(log_path, encoding="utf-8") as f:
             self.assertIn("ValueError", f.read())
 
+    def test_launcher_configures_waitress_with_24_threads(self):
+        app = self.make_app()
+        recorded = {}
+
+        def fake_create_server(application, host=None, port=None, threads=None):
+            recorded["application"] = application
+            recorded["host"] = host
+            recorded["port"] = port
+            recorded["threads"] = threads
+            return mock.MagicMock()
+
+        fake_waitress_server = types.SimpleNamespace(create_server=fake_create_server)
+        fake_waitress = types.SimpleNamespace(server=fake_waitress_server)
+        with mock.patch.dict(
+            sys.modules,
+            {"waitress": fake_waitress, "waitress.server": fake_waitress_server},
+        ):
+            launcher.create_wsgi_server(app, 54321)
+
+        self.assertEqual(recorded["host"], "127.0.0.1")
+        self.assertEqual(recorded["port"], 54321)
+        self.assertEqual(recorded["threads"], 24)
+
+    def test_task_registry_sse_cap_evicts_oldest_and_close_wakes_all(self):
+        tasks = HubTaskRegistry()
+        subscribers = [tasks.subscribe() for _ in range(8)]
+        tasks.report("demo", "t1", "Task 1", status="running")
+        for sub in subscribers:
+            event = sub.get(timeout=1.0)
+            self.assertEqual(event["type"], "task_update")
+
+        # 9th subscriber evicts oldest (subscribers[0]) with None sentinel
+        ninth = tasks.subscribe()
+        self.assertIsNone(subscribers[0].get(timeout=1.0))
+
+        # Oldest subscriber no longer receives broadcasts; active 8 do
+        tasks.report("demo", "t2", "Task 2", status="running")
+        self.assertTrue(subscribers[0].empty())
+        for sub in [*subscribers[1:], ninth]:
+            event = sub.get(timeout=1.0)
+            self.assertEqual(event["task"]["task_id"], "t2")
+
+        # Even if oldest subscriber's queue is completely full, eviction still signals None
+        while not subscribers[1].full():
+            subscribers[1].put_nowait({"type": "filler"})
+        tenth = tasks.subscribe()
+        self.assertIsNone(subscribers[1].get(timeout=1.0))
+
+        # Closing registry wakes all remaining active subscribers with None sentinel
+        tasks.close()
+        for sub in [*subscribers[2:], ninth, tenth]:
+            self.assertIsNone(sub.get(timeout=1.0))
+
+        # Subscribing after close immediately yields None sentinel
+        late = tasks.subscribe()
+        self.assertIsNone(late.get(timeout=1.0))
+
+    @unittest.skipUnless(sys.platform == "win32", "Win32 ctypes types only exist on Windows")
+    def test_tray_configures_64bit_win32_signatures_and_handles_64bit_hwnd(self):
+        from ctypes import wintypes
+
+        class FakeFunc:
+            def __init__(self):
+                self.argtypes = None
+                self.restype = None
+                self.calls = []
+                self.return_value = 1
+
+            def __call__(self, *args):
+                self.calls.append(args)
+                return self.return_value
+
+        class FakeDLL:
+            def __getattr__(self, name):
+                fn = FakeFunc()
+                setattr(self, name, fn)
+                return fn
+
+        user32 = FakeDLL()
+        kernel32 = FakeDLL()
+        shell32 = FakeDLL()
+
+        tray_service._configure_win32_bindings(user32, kernel32, shell32)
+
+        expected_user32 = {
+            "DefWindowProcW": ([wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM], tray_service.LRESULT),
+            "LoadIconW": ([wintypes.HINSTANCE, mock.ANY], wintypes.HICON),
+            "CreateWindowExW": (
+                [
+                    wintypes.DWORD, wintypes.LPCWSTR, wintypes.LPCWSTR, wintypes.DWORD,
+                    mock.ANY, mock.ANY, mock.ANY, mock.ANY,
+                    wintypes.HWND, wintypes.HMENU, wintypes.HINSTANCE, wintypes.LPVOID,
+                ],
+                wintypes.HWND,
+            ),
+            "RegisterClassW": ([mock.ANY], wintypes.ATOM),
+            "UnregisterClassW": ([wintypes.LPCWSTR, wintypes.HINSTANCE], wintypes.BOOL),
+            "DestroyWindow": ([wintypes.HWND], wintypes.BOOL),
+            "PostQuitMessage": ([mock.ANY], None),
+            "PostMessageW": ([wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM], wintypes.BOOL),
+            "GetMessageW": ([mock.ANY, wintypes.HWND, wintypes.UINT, wintypes.UINT], wintypes.BOOL),
+            "TranslateMessage": ([mock.ANY], wintypes.BOOL),
+            "DispatchMessageW": ([mock.ANY], tray_service.LRESULT),
+            "CreatePopupMenu": ([], wintypes.HMENU),
+            "AppendMenuW": ([wintypes.HMENU, wintypes.UINT, wintypes.WPARAM, wintypes.LPCWSTR], wintypes.BOOL),
+            "GetCursorPos": ([mock.ANY], wintypes.BOOL),
+            "SetForegroundWindow": ([wintypes.HWND], wintypes.BOOL),
+            "TrackPopupMenu": (
+                [wintypes.HMENU, wintypes.UINT, mock.ANY, mock.ANY, mock.ANY, wintypes.HWND, mock.ANY],
+                wintypes.BOOL,
+            ),
+            "DestroyMenu": ([wintypes.HMENU], wintypes.BOOL),
+        }
+        for name, (argtypes, restype) in expected_user32.items():
+            fn = getattr(user32, name)
+            self.assertIsNotNone(fn.argtypes, f"{name}.argtypes missing")
+            self.assertEqual(len(fn.argtypes), len(argtypes), f"{name}.argtypes length mismatch")
+            for actual, expected in zip(fn.argtypes, argtypes):
+                if expected is not mock.ANY:
+                    self.assertEqual(actual, expected, f"{name}.argtypes item mismatch")
+            self.assertEqual(fn.restype, restype, f"{name}.restype mismatch")
+
+        # Verify stop() configures PostMessageW and forwards full 64-bit HWND
+        stop_user32 = FakeDLL()
+        tray = tray_service.SystemTray()
+        tray._hwnd = 0x1_0000_BEEF
+        with mock.patch.object(tray_service.ctypes, "WinDLL", return_value=stop_user32):
+            tray.stop()
+        self.assertEqual(
+            stop_user32.PostMessageW.argtypes,
+            [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM],
+        )
+        self.assertEqual(stop_user32.PostMessageW.restype, wintypes.BOOL)
+        self.assertEqual(stop_user32.PostMessageW.calls, [(0x1_0000_BEEF, tray_service.WM_CLOSE, 0, 0)])
+
+        # Verify _show_menu uses full 64-bit HMENU / HWND and dispatches commands
+        restarted = []
+        tray_menu = tray_service.SystemTray(on_restart=lambda: restarted.append(True))
+        menu_user32 = FakeDLL()
+        tray_service._configure_win32_bindings(menu_user32)
+        menu_user32.CreatePopupMenu.return_value = 0x1_0000_CAFE
+        menu_user32.TrackPopupMenu.return_value = tray_service.CMD_RESTART
+        tray_menu._show_menu(menu_user32, 0x1_0000_BEEF)
+        deadline = time.monotonic() + 2.0
+        while not restarted and time.monotonic() < deadline:
+            time.sleep(0.01)
+        self.assertEqual(restarted, [True])
+        self.assertEqual(menu_user32.DestroyMenu.calls, [(0x1_0000_CAFE,)])
+
+        # Verify _run_loop executes RegisterClassW -> CreateWindowExW -> GetMessageW -> UnregisterClassW
+        loop_user32 = FakeDLL()
+        loop_kernel32 = FakeDLL()
+        loop_shell32 = FakeDLL()
+        loop_kernel32.GetModuleHandleW.return_value = 0x1_0000_2000
+        loop_user32.LoadIconW.return_value = 0x1_0000_3000
+        loop_user32.CreateWindowExW.return_value = 0x1_0000_4000
+        loop_user32.GetMessageW.return_value = 0
+
+        def fake_windll(name, use_last_error=False):
+            return {"user32": loop_user32, "kernel32": loop_kernel32, "shell32": loop_shell32}[name]
+
+        loop_tray = tray_service.SystemTray()
+        with mock.patch.object(tray_service.ctypes, "WinDLL", side_effect=fake_windll):
+            loop_tray._run_loop()
+        self.assertTrue(loop_tray._started)
+        self.assertEqual(len(loop_user32.RegisterClassW.calls), 1)
+        self.assertEqual(len(loop_user32.CreateWindowExW.calls), 1)
+        self.assertEqual(len(loop_user32.GetMessageW.calls), 1)
+        self.assertEqual(len(loop_user32.UnregisterClassW.calls), 1)
+
+    def test_launcher_main_wires_guarded_tray_callbacks(self):
+        app = self.make_app()
+        captured_tray_kwargs = {}
+        opened_urls = []
+        shutdown_calls = []
+
+        def fake_start_tray(**kwargs):
+            captured_tray_kwargs.update(kwargs)
+            return None
+
+        port = launcher.find_port()
+        with (
+            mock.patch.dict(os.environ, {"PORT": str(port), "TOOLS_HUB_NO_BROWSER": "1"}, clear=False),
+            mock.patch.object(launcher, "run_server", return_value=None),
+            mock.patch.object(launcher, "wait_for_server", return_value=True),
+            mock.patch.object(launcher, "start_tray", side_effect=fake_start_tray),
+            mock.patch.object(launcher, "open_browser", side_effect=opened_urls.append),
+            mock.patch.object(launcher, "shutdown_process", side_effect=lambda: shutdown_calls.append(True)),
+            mock.patch("hub.app._default_app", app),
+        ):
+            launcher.main()
+
+        self.assertIn("on_restart", captured_tray_kwargs)
+        self.assertIn("on_quit", captured_tray_kwargs)
+        app.extensions["hub_tasks"].report("demo", "active-1", "Busy", status="running")
+        self.assertFalse(captured_tray_kwargs["on_quit"]())
+        self.assertEqual(shutdown_calls, [])
+        self.assertEqual(opened_urls, [f"http://127.0.0.1:{port}/"])
+
+    def test_launcher_tray_guards_busy_tasks_and_plugins_and_proceeds_when_idle(self):
+        class StubRuntime:
+            def __init__(self, allow_restart=True):
+                self.allow_restart = allow_restart
+                self.events = []
+
+            def prepare_restart(self):
+                self.events.append("prepare")
+                return self.allow_restart
+
+            def cancel_restart(self):
+                self.events.append("cancel")
+
+        app = self.make_app()
+        plugins = app.extensions["hub_plugins"]
+        runtimes = app.extensions.setdefault("plugin_runtimes", {})
+        idle_rt = StubRuntime(allow_restart=True)
+        busy_rt = StubRuntime(allow_restart=False)
+        plugins.extend([
+            {"id": "idle_p", "name": "Idle Plugin"},
+            {"id": "busy_p", "name": "Busy Plugin"},
+        ])
+        runtimes["idle_p"] = idle_rt
+        runtimes["busy_p"] = busy_rt
+
+        restart_calls = []
+        quit_calls = []
+        opened_urls = []
+        hub_url = "http://127.0.0.1:51234/"
+
+        callbacks = launcher.create_tray_callbacks(
+            app,
+            hub_url,
+            on_restart=lambda: restart_calls.append(True),
+            on_quit=lambda: quit_calls.append(True),
+        )
+
+        with mock.patch.object(launcher, "open_browser", side_effect=opened_urls.append):
+            # 1. Busy plugin refuses restart -> idle plugin rolled back, browser opened
+            self.assertFalse(callbacks["on_restart"]())
+            self.assertEqual(restart_calls, [])
+            self.assertEqual(idle_rt.events, ["prepare", "cancel"])
+            self.assertEqual(busy_rt.events, ["prepare"])
+            self.assertEqual(opened_urls, [hub_url])
+
+            # 2. Busy plugin now idle, but active task in HubTaskRegistry refuses quit -> rollback + browser
+            busy_rt.allow_restart = True
+            idle_rt.events.clear()
+            busy_rt.events.clear()
+            app.extensions["hub_tasks"].report("idle_p", "job-9", "Encoding", status="running")
+            self.assertFalse(callbacks["on_quit"]())
+            self.assertEqual(quit_calls, [])
+            self.assertEqual(idle_rt.events, ["prepare", "cancel"])
+            self.assertEqual(busy_rt.events, ["prepare", "cancel"])
+            self.assertEqual(opened_urls, [hub_url, hub_url])
+
+            # 3. Task completes -> idle tray restart & quit proceed cleanly without opening browser
+            app.extensions["hub_tasks"].report("idle_p", "job-9", "Encoding", status="completed")
+            idle_rt.events.clear()
+            busy_rt.events.clear()
+            self.assertTrue(callbacks["on_restart"]())
+            self.assertEqual(restart_calls, [True])
+            self.assertEqual(idle_rt.events, ["prepare"])
+            self.assertEqual(busy_rt.events, ["prepare"])
+            self.assertEqual(len(opened_urls), 2)
+
+            self.assertTrue(callbacks["on_quit"]())
+            self.assertEqual(quit_calls, [True])
+            self.assertEqual(len(opened_urls), 2)
+
 
 if __name__ == "__main__":
     unittest.main()

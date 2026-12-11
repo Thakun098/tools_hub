@@ -67,6 +67,61 @@ if sys.platform == "win32":
             ("szTip", wintypes.WCHAR * 128),
         ]
 
+    def _configure_win32_bindings(user32, kernel32=None, shell32=None):
+        """Declare explicit 64-bit-safe argtypes and restype on all Win32 calls."""
+        if user32 is not None:
+            user32.DefWindowProcW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
+            user32.DefWindowProcW.restype = LRESULT
+            user32.LoadIconW.argtypes = [wintypes.HINSTANCE, ctypes.c_void_p]
+            user32.LoadIconW.restype = wintypes.HICON
+            user32.CreateWindowExW.argtypes = [
+                wintypes.DWORD, wintypes.LPCWSTR, wintypes.LPCWSTR, wintypes.DWORD,
+                ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int,
+                wintypes.HWND, wintypes.HMENU, wintypes.HINSTANCE, wintypes.LPVOID,
+            ]
+            user32.CreateWindowExW.restype = wintypes.HWND
+            user32.RegisterClassW.argtypes = [ctypes.POINTER(_WNDCLASSW)]
+            user32.RegisterClassW.restype = wintypes.ATOM
+            user32.UnregisterClassW.argtypes = [wintypes.LPCWSTR, wintypes.HINSTANCE]
+            user32.UnregisterClassW.restype = wintypes.BOOL
+            user32.DestroyWindow.argtypes = [wintypes.HWND]
+            user32.DestroyWindow.restype = wintypes.BOOL
+            user32.PostQuitMessage.argtypes = [ctypes.c_int]
+            user32.PostQuitMessage.restype = None
+            user32.PostMessageW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
+            user32.PostMessageW.restype = wintypes.BOOL
+            user32.GetMessageW.argtypes = [ctypes.POINTER(wintypes.MSG), wintypes.HWND, wintypes.UINT, wintypes.UINT]
+            user32.GetMessageW.restype = wintypes.BOOL
+            user32.TranslateMessage.argtypes = [ctypes.POINTER(wintypes.MSG)]
+            user32.TranslateMessage.restype = wintypes.BOOL
+            user32.DispatchMessageW.argtypes = [ctypes.POINTER(wintypes.MSG)]
+            user32.DispatchMessageW.restype = LRESULT
+            user32.CreatePopupMenu.argtypes = []
+            user32.CreatePopupMenu.restype = wintypes.HMENU
+            user32.AppendMenuW.argtypes = [wintypes.HMENU, wintypes.UINT, wintypes.WPARAM, wintypes.LPCWSTR]
+            user32.AppendMenuW.restype = wintypes.BOOL
+            user32.GetCursorPos.argtypes = [ctypes.POINTER(wintypes.POINT)]
+            user32.GetCursorPos.restype = wintypes.BOOL
+            user32.SetForegroundWindow.argtypes = [wintypes.HWND]
+            user32.SetForegroundWindow.restype = wintypes.BOOL
+            user32.TrackPopupMenu.argtypes = [
+                wintypes.HMENU, wintypes.UINT,
+                ctypes.c_int, ctypes.c_int, ctypes.c_int,
+                wintypes.HWND, ctypes.POINTER(wintypes.RECT),
+            ]
+            user32.TrackPopupMenu.restype = wintypes.BOOL
+            user32.DestroyMenu.argtypes = [wintypes.HMENU]
+            user32.DestroyMenu.restype = wintypes.BOOL
+        if kernel32 is not None:
+            kernel32.GetModuleHandleW.argtypes = [wintypes.LPCWSTR]
+            kernel32.GetModuleHandleW.restype = wintypes.HMODULE
+        if shell32 is not None:
+            shell32.Shell_NotifyIconW.argtypes = [wintypes.DWORD, ctypes.POINTER(_NOTIFYICONDATAW)]
+            shell32.Shell_NotifyIconW.restype = wintypes.BOOL
+else:
+    def _configure_win32_bindings(user32, kernel32=None, shell32=None):
+        return None
+
 
 def _tray_disabled():
     if sys.platform != "win32":
@@ -86,6 +141,7 @@ class SystemTray:
         self.on_quit = on_quit
         self._thread = None
         self._hwnd = None
+        self._user32 = None
         self._ready = threading.Event()
         self._started = False
         self._wndproc = None
@@ -106,12 +162,17 @@ class SystemTray:
         hwnd = self._hwnd
         if hwnd and sys.platform == "win32":
             try:
-                ctypes.windll.user32.PostMessageW(hwnd, WM_CLOSE, 0, 0)
+                user32 = self._user32
+                if user32 is None:
+                    user32 = ctypes.WinDLL("user32", use_last_error=True)
+                    _configure_win32_bindings(user32)
+                user32.PostMessageW(hwnd, WM_CLOSE, 0, 0)
             except Exception:
                 pass
         if self._thread is not None and self._thread.is_alive():
             self._thread.join(timeout=2.0)
         self._hwnd = None
+        self._user32 = None
         self._started = False
 
     def _dispatch(self, callback):
@@ -162,21 +223,8 @@ class SystemTray:
             user32 = ctypes.WinDLL("user32", use_last_error=True)
             kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
             shell32 = ctypes.WinDLL("shell32", use_last_error=True)
-
-            user32.DefWindowProcW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
-            user32.DefWindowProcW.restype = LRESULT
-            kernel32.GetModuleHandleW.argtypes = [wintypes.LPCWSTR]
-            kernel32.GetModuleHandleW.restype = wintypes.HMODULE
-            user32.LoadIconW.argtypes = [wintypes.HINSTANCE, ctypes.c_void_p]
-            user32.LoadIconW.restype = wintypes.HICON
-            user32.CreateWindowExW.argtypes = [
-                wintypes.DWORD, wintypes.LPCWSTR, wintypes.LPCWSTR, wintypes.DWORD,
-                ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int,
-                wintypes.HWND, wintypes.HMENU, wintypes.HINSTANCE, wintypes.LPVOID,
-            ]
-            user32.CreateWindowExW.restype = wintypes.HWND
-            shell32.Shell_NotifyIconW.argtypes = [wintypes.DWORD, ctypes.POINTER(_NOTIFYICONDATAW)]
-            shell32.Shell_NotifyIconW.restype = wintypes.BOOL
+            _configure_win32_bindings(user32, kernel32, shell32)
+            self._user32 = user32
 
             class_name = f"ToolsHubTrayWindow_{os.getpid()}_{threading.get_ident()}"
             hinstance = kernel32.GetModuleHandleW(None)

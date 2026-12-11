@@ -315,11 +315,11 @@ def create_app(config=None):
         logging.getLogger("hub").info("Uninstalled plugin %s; restart required", plugin_id)
         return jsonify(result)
 
-    def _run_lifecycle_transition(action, callback, state_key, status_value, force=False):
+    def _execute_lifecycle_transition(action, callback, state_key, status_value, force=False):
         runtimes = flask_app.extensions.get("plugin_runtimes", {})
         with lifecycle_lock:
             if lifecycle_state[state_key]:
-                return jsonify(status=status_value, instance_id=instance_id)
+                return {"status": status_value, "instance_id": instance_id}, 200
             prepared, busy = [], []
             try:
                 if not force:
@@ -338,20 +338,28 @@ def create_app(config=None):
                 if not busy:
                     callback()
                     lifecycle_state[state_key] = True
-                    return jsonify(status=status_value, instance_id=instance_id)
-                response = (
-                    jsonify(error=f"{', '.join(busy)} is still working. Let it finish or cancel it, then {action}."),
+                    return {"status": status_value, "instance_id": instance_id}, 200
+                payload, status_code = (
+                    {"error": f"{', '.join(busy)} is still working. Let it finish or cancel it, then {action}."},
                     409,
                 )
             except Exception as error:
                 logging.getLogger("hub").exception("%s failed", action.capitalize())
-                response = jsonify(error=f"Could not {action} Tools Hub: {error}"), 500
+                payload, status_code = {"error": f"Could not {action} Tools Hub: {error}"}, 500
             for runtime in prepared:
                 try:
                     runtime.cancel_restart()
                 except Exception:
                     logging.getLogger("hub").exception("A plugin could not resume after a cancelled %s", action)
-            return response
+            return payload, status_code
+
+    flask_app.extensions["hub_lifecycle_transition"] = _execute_lifecycle_transition
+
+    def _run_lifecycle_transition(action, callback, state_key, status_value, force=False):
+        payload, status_code = _execute_lifecycle_transition(
+            action, callback, state_key, status_value, force=force
+        )
+        return jsonify(payload), status_code
 
     @flask_app.post("/api/hub/restart")
     def hub_restart():
@@ -406,6 +414,8 @@ def create_app(config=None):
                 while True:
                     try:
                         event = subscriber.get(timeout=15.0)
+                        if event is None:
+                            return
                         event_type = event.get("type", "message")
                         yield f"event: {event_type}\ndata: {json.dumps(event)}\n\n"
                     except queue.Empty:

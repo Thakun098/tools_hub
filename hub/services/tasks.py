@@ -11,16 +11,19 @@ TERMINAL_STATUSES = frozenset({"completed", "failed", "cancelled"})
 RECENT_TERMINAL_TTL_SECONDS = 30.0
 MAX_RECENT_TERMINAL = 32
 SUBSCRIBER_QUEUE_MAXSIZE = 100
+MAX_SUBSCRIBERS = 8
 
 
 class HubTaskRegistry:
     """Tracks active background tasks across plugins and broadcasts SSE updates."""
 
-    def __init__(self):
+    def __init__(self, max_subscribers=MAX_SUBSCRIBERS):
         self._lock = threading.RLock()
         self._tasks = {}
         self._callbacks = {}
-        self._subscribers = set()
+        self._subscribers = {}
+        self._max_subscribers = max(1, int(max_subscribers))
+        self._closed = False
 
     def _public_copy(self, task):
         return {
@@ -179,20 +182,60 @@ class HubTaskRegistry:
             self.publish({"type": "task_update", "task": payload})
         return True, "Cancellation requested", 200
 
+    @staticmethod
+    def _signal_close(subscriber):
+        while True:
+            try:
+                subscriber.get_nowait()
+            except queue.Empty:
+                break
+        try:
+            subscriber.put_nowait(None)
+        except queue.Full:
+            try:
+                subscriber.get_nowait()
+            except queue.Empty:
+                pass
+            try:
+                subscriber.put_nowait(None)
+            except queue.Full:
+                pass
+
     def subscribe(self):
-        """Create and register a subscriber queue for SSE events."""
+        """Create and register a subscriber queue for SSE events, evicting oldest above cap."""
         subscriber = queue.Queue(maxsize=SUBSCRIBER_QUEUE_MAXSIZE)
+        evicted = []
         with self._lock:
-            self._subscribers.add(subscriber)
+            if self._closed:
+                subscriber.put_nowait(None)
+                return subscriber
+            while len(self._subscribers) >= self._max_subscribers:
+                oldest = next(iter(self._subscribers))
+                self._subscribers.pop(oldest, None)
+                evicted.append(oldest)
+            self._subscribers[subscriber] = None
+        for old in evicted:
+            self._signal_close(old)
         return subscriber
 
     def unsubscribe(self, subscriber):
         """Remove a previously registered subscriber queue."""
         with self._lock:
-            self._subscribers.discard(subscriber)
+            self._subscribers.pop(subscriber, None)
+
+    def close(self):
+        """Signal all active SSE subscribers with a shutdown sentinel."""
+        with self._lock:
+            self._closed = True
+            subscribers = list(self._subscribers)
+            self._subscribers.clear()
+        for subscriber in subscribers:
+            self._signal_close(subscriber)
 
     def publish(self, event):
         """Broadcast an event dict to all connected SSE subscribers without blocking."""
+        if event is None:
+            return
         with self._lock:
             subscribers = list(self._subscribers)
         for subscriber in subscribers:

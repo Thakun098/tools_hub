@@ -1,7 +1,10 @@
 import os
 import tempfile
+import threading
 import unittest
+import urllib.request
 
+from hub import launcher
 from hub.app import HubPaths, PROJECT_ROOT, create_app
 
 
@@ -175,6 +178,67 @@ class HubIntegrationTest(unittest.TestCase):
         preserved = self.client.get("/_test/explicit-deny")
         self.assertEqual(preserved.headers.get("X-Frame-Options"), "DENY")
         self.assertEqual(preserved.headers.get("Content-Security-Policy"), "frame-ancestors 'none'")
+
+    def test_sse_subscriber_cap_eviction_responsiveness_and_shutdown_wakeup(self):
+        port = launcher.find_port()
+        server_thread = threading.Thread(target=launcher.run_server, args=(self.app, port), daemon=True)
+        server_thread.start()
+        streams = []
+        try:
+            base = f"http://127.0.0.1:{port}"
+            self.assertTrue(launcher.wait_for_server(base, timeout=5, server_thread=server_thread))
+            opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
+            def open_sse():
+                resp = opener.open(f"{base}/api/hub/events", timeout=5)
+                lines = []
+                while True:
+                    line = resp.readline().decode("utf-8", errors="replace")
+                    lines.append(line)
+                    if line in ("", "\n", "\r\n"):
+                        break
+                self.assertIn("event: snapshot", "".join(lines))
+                return resp
+
+            # Saturate the 8-subscriber SSE cap
+            for _ in range(8):
+                streams.append(open_sse())
+
+            # Normal Hub and Plugin HTTP requests remain responsive while SSE cap is saturated
+            for path in ("/api/hub/health", "/api/hub/tasks", "/api/hub/plugins", "/srt/", "/srt/api/models"):
+                with opener.open(f"{base}{path}", timeout=2) as resp:
+                    self.assertEqual(resp.status, 200, path)
+
+            # 9th SSE subscriber evicts the oldest subscriber so its stream closes promptly
+            ninth = open_sse()
+            streams.append(ninth)
+            eof_result = []
+
+            def read_until_eof(resp):
+                eof_result.append(resp.read())
+
+            reader = threading.Thread(target=read_until_eof, args=(streams[0],), daemon=True)
+            reader.start()
+            reader.join(timeout=3.0)
+            self.assertFalse(reader.is_alive(), "Evicted oldest SSE stream did not close promptly")
+            self.assertEqual(eof_result, [b""])
+
+            # Stopping the Hub server wakes all remaining 8 SSE streams cleanly without hanging teardown
+            launcher.stop_server()
+            for active in streams[1:]:
+                drain = threading.Thread(target=active.read, daemon=True)
+                drain.start()
+                drain.join(timeout=3.0)
+                self.assertFalse(drain.is_alive(), "Active SSE stream hung on server shutdown")
+            server_thread.join(timeout=5.0)
+            self.assertFalse(server_thread.is_alive(), "Server thread did not exit promptly after stop_server()")
+        finally:
+            for s in streams:
+                try:
+                    s.close()
+                except Exception:
+                    pass
+            launcher.stop_server()
 
 
 if __name__ == "__main__":

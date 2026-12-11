@@ -14,9 +14,11 @@ import webbrowser
 from hub.services.tray import start_tray
 
 PORT_FILE = "hub_port.txt"
+WAITRESS_THREADS = 24
 
 _server_lock = threading.Lock()
 _active_server = None
+_active_app = None
 _local_opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
 
@@ -45,23 +47,44 @@ def create_wsgi_server(application, port):
         waitress_create_server = None
 
     if waitress_create_server is not None:
-        return waitress_create_server(application, host="127.0.0.1", port=port, threads=12)
+        return waitress_create_server(application, host="127.0.0.1", port=port, threads=WAITRESS_THREADS)
 
     from werkzeug.serving import make_server
 
     return make_server("127.0.0.1", port, application, threaded=True)
 
 
+def _close_app_tasks(application):
+    if application is None:
+        return
+    extensions = getattr(application, "extensions", None)
+    if isinstance(extensions, dict):
+        tasks = extensions.get("hub_tasks")
+        if tasks is not None and callable(getattr(tasks, "close", None)):
+            try:
+                tasks.close()
+            except Exception:
+                pass
+
+
 def stop_server():
     """Gracefully stop the active WSGI server if one is running."""
-    global _active_server
+    global _active_server, _active_app
     with _server_lock:
         srv = _active_server
+        application = _active_app
         _active_server = None
+        _active_app = None
+    _close_app_tasks(application)
     if srv is None:
         return
     try:
         if hasattr(srv, "close") and not hasattr(srv, "serve_forever"):
+            if hasattr(srv, "task_dispatcher"):
+                try:
+                    srv.task_dispatcher.shutdown(timeout=2)
+                except Exception:
+                    pass
             srv.close()
         elif hasattr(srv, "shutdown"):
             srv.shutdown()
@@ -74,20 +97,23 @@ def stop_server():
 
 
 def run_server(application, port):
-    global _active_server
+    global _active_server, _active_app
     try:
         srv = create_wsgi_server(application, port)
         with _server_lock:
             _active_server = srv
+            _active_app = application
         try:
             if hasattr(srv, "run"):
                 srv.run()
             else:
                 srv.serve_forever()
         finally:
+            _close_app_tasks(application)
             with _server_lock:
                 if _active_server is srv:
                     _active_server = None
+                    _active_app = None
     except BaseException:
         write_startup_error()
         raise
@@ -172,6 +198,35 @@ def choose_port(saved_port):
     return port
 
 
+def _run_tray_transition(application, action, callback, state_key, status_value, url):
+    extensions = getattr(application, "extensions", None)
+    transition = extensions.get("hub_lifecycle_transition") if isinstance(extensions, dict) else None
+    if callable(transition):
+        _payload, status_code = transition(action, callback, state_key, status_value, force=False)
+        if status_code != 200:
+            open_browser(url)
+            return False
+        return True
+    callback()
+    return True
+
+
+def create_tray_callbacks(application, url, on_open=None, on_restart=None, on_quit=None):
+    """Build tray callbacks that enforce Active Task and Plugin lifecycle guards."""
+    open_cb = on_open if callable(on_open) else (lambda: open_browser(url))
+    restart_cb = on_restart if callable(on_restart) else (lambda: restart_process())
+    quit_cb = on_quit if callable(on_quit) else (lambda: shutdown_process())
+    return {
+        "on_open": open_cb,
+        "on_restart": lambda: _run_tray_transition(
+            application, "restart", restart_cb, "restart_requested", "restarting", url
+        ),
+        "on_quit": lambda: _run_tray_transition(
+            application, "shut down", quit_cb, "shutdown_requested", "shutting_down", url
+        ),
+    }
+
+
 def open_browser(url):
     if os.environ.get("TOOLS_HUB_NO_BROWSER") != "1":
         webbrowser.open(url)
@@ -228,11 +283,7 @@ def main():
             raise RuntimeError("Tools Hub server did not start within the expected time")
         if not restarting:
             open_browser(url)
-        tray = start_tray(
-            on_open=lambda: open_browser(url),
-            on_restart=restart_process,
-            on_quit=shutdown_process,
-        )
+        tray = start_tray(**create_tray_callbacks(app, url))
         while server.is_alive():
             time.sleep(0.2)
     except BaseException:
