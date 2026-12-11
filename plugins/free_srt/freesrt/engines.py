@@ -13,12 +13,21 @@ DEFAULT_PAXA_RUNTIME_URL = (
     "https://github.com/Thakun098/freesrt-runtimes/releases/download/"
     f"paxa-{PAXA_RUNTIME_VERSION}/FreeSRT-paxa-cpu-win-x64-{PAXA_RUNTIME_VERSION}.zip"
 )
+DEFAULT_PAXA_RUNTIME_SHA256 = (
+    "05914b9b8d69599c4b12290ff0a1b09e294b66ce0a1766f03659a37e81e2fe4d"
+)
 
 
 def _paxa_runtime_artifact():
     url = os.environ.get("FREESRT_PAXA_RUNTIME_URL", "").strip() or DEFAULT_PAXA_RUNTIME_URL
-    sha256 = os.environ.get("FREESRT_PAXA_RUNTIME_SHA256", "").strip().lower()
-    size = os.environ.get("FREESRT_PAXA_RUNTIME_SIZE", "").strip() or "ประมาณ 180 MB"
+    env_sha = os.environ.get("FREESRT_PAXA_RUNTIME_SHA256", "").strip().lower()
+    if env_sha:
+        sha256 = env_sha
+    elif url == DEFAULT_PAXA_RUNTIME_URL:
+        sha256 = DEFAULT_PAXA_RUNTIME_SHA256
+    else:
+        sha256 = ""
+    size = os.environ.get("FREESRT_PAXA_RUNTIME_SIZE", "").strip() or "ประมาณ 217 MB"
     return {"url": url, "sha256": sha256, "size": size}
 
 
@@ -67,7 +76,10 @@ def engine_info(engine):
         sha256 = os.environ.get("FREESRT_PAXA_RUNTIME_SHA256")
         size = os.environ.get("FREESRT_PAXA_RUNTIME_SIZE")
         if url is not None:
-            info["url"] = url.strip() or info.get("url", "")
+            resolved_url = url.strip() or info.get("url", "")
+            info["url"] = resolved_url
+            if sha256 is None and resolved_url != DEFAULT_PAXA_RUNTIME_URL:
+                info["sha256"] = ""
         if sha256 is not None:
             info["sha256"] = sha256.strip().lower()
         if size is not None:
