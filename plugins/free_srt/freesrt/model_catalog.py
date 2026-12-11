@@ -6,6 +6,24 @@ DEFAULT_PAXA_MODEL_URL = (
     "https://github.com/Thakun098/freesrt-runtimes/releases/download/"
     "paxa-model-freesrt.1/paxa-poopeyasr-50m-int8-freesrt.1.zip"
 )
+DEFAULT_PAXA_MODEL_SHA256 = (
+    "b0466a476d93849e7f0abf766c0f240bc7b0ff1329a38cc21e7cbbd7f22231a3"
+)
+
+
+def _default_paxa_model_artifact():
+    url = os.environ.get("FREESRT_PAXA_MODEL_URL", "").strip() or DEFAULT_PAXA_MODEL_URL
+    env_sha = os.environ.get("FREESRT_PAXA_MODEL_SHA256", "").strip().lower()
+    if env_sha:
+        sha256 = env_sha
+    elif url == DEFAULT_PAXA_MODEL_URL:
+        sha256 = DEFAULT_PAXA_MODEL_SHA256
+    else:
+        sha256 = ""
+    return url, sha256
+
+
+_PAXA_MODEL_URL, _PAXA_MODEL_SHA256 = _default_paxa_model_artifact()
 
 MODELS_INFO = {
     "ggml-base.bin": {
@@ -78,9 +96,9 @@ MODELS_INFO = {
         "archive": True,
         "required_files": ["model.int8.safetensors", "config.json"],
         "name": "Paxa PoopeyASR-50M (int8)",
-        "url": os.environ.get("FREESRT_PAXA_MODEL_URL", "").strip() or DEFAULT_PAXA_MODEL_URL,
-        "sha256": os.environ.get("FREESRT_PAXA_MODEL_SHA256", "").strip().lower(),
-        "size": "57 MB",
+        "url": _PAXA_MODEL_URL,
+        "sha256": _PAXA_MODEL_SHA256,
+        "size": "49 MB",
         "description": "โมเดลภาษาไทย-อังกฤษขนาดกะทัดรัดจาก Paxa Labs ทำงานบน CPU ได้โดยไม่ต้องใช้การ์ดจอ",
         "speed": "เร็วบน CPU",
         "accuracy": "เด่นภาษาไทยผสมอังกฤษ",
@@ -100,7 +118,10 @@ def model_download_info(filename, models_info=MODELS_INFO):
         url = os.environ.get("FREESRT_PAXA_MODEL_URL")
         sha256 = os.environ.get("FREESRT_PAXA_MODEL_SHA256")
         if url is not None:
-            info["url"] = url.strip() or info.get("url", "")
+            resolved_url = url.strip() or info.get("url", "")
+            info["url"] = resolved_url
+            if sha256 is None and resolved_url != DEFAULT_PAXA_MODEL_URL:
+                info["sha256"] = ""
         if sha256 is not None:
             info["sha256"] = sha256.strip().lower()
     return info
