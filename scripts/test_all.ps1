@@ -15,7 +15,7 @@ function Invoke-Suite($name, $directory, [scriptblock]$command) {
 
 Invoke-Suite 'hub' $root { & $srtPython -m pytest hub/tests -q -p no:cacheprovider }
 Invoke-Suite 'free_srt (python)' (Join-Path $root 'plugins\free_srt') {
-    & $srtPython -m pytest scratch -q -p no:cacheprovider --ignore=scratch/portable_smoke_test.py --ignore=scratch/test_app.py
+    & $srtPython -m pytest tests scratch -q -p no:cacheprovider --ignore=scratch/portable_smoke_test.py --ignore=scratch/test_app.py
 }
 Invoke-Suite 'free_srt (js)' (Join-Path $root 'plugins\free_srt') { node --test (Get-ChildItem scratch\*.mjs).FullName }
 Invoke-Suite 'image_universal_tools' (Join-Path $root 'plugins\image_universal_tools') { & $imagePython -m unittest discover -s tests -q }

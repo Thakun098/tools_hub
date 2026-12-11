@@ -1,3 +1,4 @@
+import hashlib
 import io
 import os
 from pathlib import Path
@@ -180,7 +181,7 @@ class AppTestCase(unittest.TestCase):
             yield b""
 
         response.iter_content.side_effect = interrupted_stream
-        info = {**GPU_BACKENDS_INFO["cuda"], "url": "https://example.invalid/cuda.zip", "sha256": ""}
+        info = {**GPU_BACKENDS_INFO["cuda"], "url": "https://example.invalid/cuda.zip", "sha256": "a" * 64}
         with patch.dict(GPU_BACKENDS_INFO, {"cuda": info}), patch("toolshub_free_srt.installers.requests.get", return_value=response):
             installers.download_gpu_worker(self.runtime, "cuda")
         self.assertEqual(self.runtime.jobs.gpu_downloads["cuda"]["status"], "cancelled")
@@ -206,7 +207,7 @@ class AppTestCase(unittest.TestCase):
             "status": "downloading", "progress": 0, "bytes_downloaded": 0,
             "total_bytes": 0, "error": None, "_cancel_event": threading.Event(), "_response": None,
         }
-        info = {**GPU_BACKENDS_INFO["cuda"], "url": "https://example.invalid/cuda.zip", "sha256": ""}
+        info = {**GPU_BACKENDS_INFO["cuda"], "url": "https://example.invalid/cuda.zip", "sha256": hashlib.sha256(payload).hexdigest()}
         with patch.dict(GPU_BACKENDS_INFO, {"cuda": info}), patch("toolshub_free_srt.installers.requests.get", return_value=response):
             installers.download_gpu_worker(self.runtime, "cuda")
         self.assertEqual(self.runtime.jobs.gpu_downloads["cuda"]["status"], "completed")

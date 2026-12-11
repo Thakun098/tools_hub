@@ -13,6 +13,10 @@ import zipfile
 
 from toolshub_free_srt.contracts import RuntimePolicyError
 
+MAX_UNPACKED_BYTES = 4 * 1024 ** 3
+MAX_ENTRIES = 20_000
+EXTRACT_CHUNK_BYTES = 64 * 1024
+
 AVX512_CPU_VARIANTS = ("cascadelake", "skylakex", "icelake", "cannonlake")
 CPU_BASE_DLLS = frozenset({"whisper.dll", "ggml.dll", "ggml-base.dll"})
 PORTABLE_CPU_RUNTIME_DLLS = frozenset({
@@ -141,6 +145,41 @@ def validate_staged_runtime(root, backend):
     return files
 
 
+def validate_archive_limits(infos, *, max_entries=MAX_ENTRIES, max_unpacked_bytes=MAX_UNPACKED_BYTES):
+    """Reject archives whose entry count or declared unpacked byte total exceeds limits."""
+    if len(infos) > max_entries:
+        raise RuntimePolicyError(f"Archive contains too many entries (limit {max_entries}).")
+    declared_bytes = sum(max(0, info.file_size) for info in infos)
+    if declared_bytes > max_unpacked_bytes:
+        raise RuntimePolicyError(f"Archive unpacked size exceeds {max_unpacked_bytes} bytes.")
+
+
+def copy_zip_entry_bounded(
+    archive,
+    info,
+    output,
+    total_written,
+    *,
+    max_unpacked_bytes=MAX_UNPACKED_BYTES,
+    chunk_size=None,
+    before_chunk=None,
+):
+    """Stream one ZIP entry into ``output`` while enforcing ``max_unpacked_bytes``."""
+    step = EXTRACT_CHUNK_BYTES if chunk_size is None else chunk_size
+    with archive.open(info) as source:
+        while True:
+            if before_chunk is not None:
+                before_chunk()
+            chunk = source.read(step)
+            if not chunk:
+                break
+            total_written += len(chunk)
+            if total_written > max_unpacked_bytes:
+                raise RuntimePolicyError(f"Archive unpacked size exceeds {max_unpacked_bytes} bytes.")
+            output.write(chunk)
+    return total_written
+
+
 def extract_runtime_archive(archive_path, backend, destination):
     destination = Path(destination)
     destination.mkdir(parents=True, exist_ok=True)
@@ -148,15 +187,28 @@ def extract_runtime_archive(archive_path, backend, destination):
         raise RuntimePolicyError("GPU runtime staging directory must be empty.")
     try:
         with zipfile.ZipFile(archive_path) as archive:
-            selected = select_runtime_members(archive.namelist(), backend)
-            info_by_name = {info.filename.replace("\\", "/"): info for info in archive.infolist()}
+            infos = archive.infolist()
+            validate_archive_limits(
+                infos,
+                max_entries=MAX_ENTRIES,
+                max_unpacked_bytes=MAX_UNPACKED_BYTES,
+            )
+            selected = select_runtime_members([info.filename for info in infos], backend)
+            info_by_name = {info.filename.replace("\\", "/"): info for info in infos}
+            total_written = 0
             for member, leaf in selected:
                 info = info_by_name.get(member)
                 if info is None:
                     raise RuntimePolicyError(f"Archive member disappeared: {member}")
                 target = destination / leaf
-                with archive.open(info) as source, open(target, "wb") as output:
-                    shutil.copyfileobj(source, output)
+                with open(target, "wb") as output:
+                    total_written = copy_zip_entry_bounded(
+                        archive,
+                        info,
+                        output,
+                        total_written,
+                        max_unpacked_bytes=MAX_UNPACKED_BYTES,
+                    )
     except zipfile.BadZipFile as error:
         raise RuntimePolicyError("GPU runtime archive is not a valid ZIP file.") from error
     validate_staged_runtime(destination, backend)

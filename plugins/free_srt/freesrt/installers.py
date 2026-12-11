@@ -20,8 +20,17 @@ from .files import safe_remove
 from .jobs import JobCancelled, check_cancelled
 from .model_catalog import model_download_info
 from .processes import runtime_environment
-from .runtime_policy import RuntimePolicyError, extract_runtime_archive, normalize_archive_member
+from .runtime_policy import (
+    MAX_ENTRIES,
+    MAX_UNPACKED_BYTES,
+    RuntimePolicyError,
+    copy_zip_entry_bounded,
+    extract_runtime_archive,
+    normalize_archive_member,
+    validate_archive_limits,
+)
 
+ALLOW_UNVERIFIED_ENV = "FREESRT_ALLOW_UNVERIFIED_DOWNLOADS"
 DOWNLOAD_CANCELLED = {"status": "cancelled", "progress": 0, "error": None}
 GPU_BACKEND_MARKERS = {
     "cuda": ("loaded cuda backend", "ggml_cuda", "cuda devices"),
@@ -55,12 +64,48 @@ def _settle_failure(jobs, job, error):
         jobs.settle(job, cancelled=DOWNLOAD_CANCELLED, failed={"status": "failed", "error": str(error)})
 
 
+def _allow_unverified_downloads():
+    return os.environ.get(ALLOW_UNVERIFIED_ENV, "").strip() == "1"
+
+
+def _require_expected_sha256(info, artifact_label):
+    """Return normalized expected SHA-256 or empty string when dev opt-out is active."""
+    expected_hash = str((info or {}).get("sha256") or "").strip().lower()
+    if expected_hash:
+        return expected_hash
+    if _allow_unverified_downloads():
+        return ""
+    raise RuntimeError(
+        f"ไม่พบค่าตรวจสอบความถูกต้อง SHA-256 สำหรับ{artifact_label} "
+        f"(ตั้งค่า {ALLOW_UNVERIFIED_ENV}=1 เฉพาะสำหรับการพัฒนาเท่านั้น)"
+    )
+
+
+def _verify_downloaded_sha256(file_path, expected_hash, error_message):
+    """Verify ``file_path`` against ``expected_hash`` unless dev opt-out allows unpinned."""
+    if not expected_hash:
+        if _allow_unverified_downloads():
+            return
+        raise RuntimeError(error_message)
+    if sha256_file(file_path).lower() != expected_hash:
+        raise RuntimeError(error_message)
+
+
 def _extract_zip_safely(archive_path, destination, job=None):
+    """Extract a ZIP archive into ``destination`` with path, symlink, entry, and byte caps."""
     destination_root = Path(destination).resolve()
     destination_root.mkdir(parents=True, exist_ok=True)
+    before_chunk = (lambda: check_cancelled(job)) if job is not None else None
     try:
         with zipfile.ZipFile(archive_path) as archive:
-            for info in archive.infolist():
+            infos = archive.infolist()
+            validate_archive_limits(
+                infos,
+                max_entries=MAX_ENTRIES,
+                max_unpacked_bytes=MAX_UNPACKED_BYTES,
+            )
+            total_written = 0
+            for info in infos:
                 if job is not None:
                     check_cancelled(job)
                 mode = (info.external_attr >> 16) & 0o170000
@@ -75,8 +120,15 @@ def _extract_zip_safely(archive_path, destination, job=None):
                 except ValueError as error:
                     raise RuntimePolicyError(f"Archive member escapes destination: {info.filename}") from error
                 target.parent.mkdir(parents=True, exist_ok=True)
-                with archive.open(info) as source, open(target, "wb") as output:
-                    shutil.copyfileobj(source, output)
+                with open(target, "wb") as output:
+                    total_written = copy_zip_entry_bounded(
+                        archive,
+                        info,
+                        output,
+                        total_written,
+                        max_unpacked_bytes=MAX_UNPACKED_BYTES,
+                        before_chunk=before_chunk,
+                    )
     except zipfile.BadZipFile as error:
         raise RuntimeError("ไฟล์ ZIP ไม่ถูกต้องหรือเสียหาย") from error
 
@@ -157,15 +209,14 @@ def download_engine_worker(runtime, engine):
         if runtime.installed_engine_runtime(engine):
             jobs.update(job, status="completed", progress=100, error=None)
             return
+        expected_hash = _require_expected_sha256(info, "เอนจิน")
         version_root = engine_runtime_root(runtime.GPU_RUNTIME_FOLDER, engine)
         parent = os.path.dirname(version_root)
         os.makedirs(parent, exist_ok=True)
         archive_path = os.path.join(parent, f"{info['version']}.tmp.zip")
         _stream_download(jobs, job, info["url"], archive_path, 60)
         check_cancelled(job)
-        expected_hash = str(info.get("sha256") or "").lower()
-        if expected_hash and sha256_file(archive_path).lower() != expected_hash:
-            raise RuntimeError("ตรวจสอบ checksum ของเอนจินไม่ผ่าน")
+        _verify_downloaded_sha256(archive_path, expected_hash, "ตรวจสอบ checksum ของเอนจินไม่ผ่าน")
         staging = tempfile.mkdtemp(prefix=".engine-runtime-", dir=parent)
         _extract_zip_safely(archive_path, staging, job=job)
         safe_remove(archive_path)
@@ -194,7 +245,6 @@ def download_model_worker(runtime, filename):
     job = jobs.job("download", filename)
     info = model_download_info(filename)
     destination = os.path.join(runtime.MODEL_FOLDER, filename)
-    expected_hash = str(info.get("sha256") or "").lower()
 
     if info.get("archive"):
         archive_path = destination + ".tmp.zip"
@@ -208,11 +258,11 @@ def download_model_worker(runtime, filename):
                 staging = None
 
         try:
+            expected_hash = _require_expected_sha256(info, "โมเดล")
             os.makedirs(runtime.MODEL_FOLDER, exist_ok=True)
             _stream_download(jobs, job, info["url"], archive_path, 60)
             check_cancelled(job)
-            if expected_hash and sha256_file(archive_path).lower() != expected_hash:
-                raise RuntimeError("ตรวจสอบ checksum ของโมเดลไม่ผ่าน")
+            _verify_downloaded_sha256(archive_path, expected_hash, "ตรวจสอบ checksum ของโมเดลไม่ผ่าน")
             staging = tempfile.mkdtemp(prefix=f".{filename}-", dir=runtime.MODEL_FOLDER)
             _extract_zip_safely(archive_path, staging, job=job)
             safe_remove(archive_path)
@@ -238,11 +288,11 @@ def download_model_worker(runtime, filename):
 
     temporary = destination + ".tmp"
     try:
+        expected_hash = _require_expected_sha256(info, "โมเดล")
         os.makedirs(runtime.MODEL_FOLDER, exist_ok=True)
         _stream_download(jobs, job, info["url"], temporary, 30)
         check_cancelled(job)
-        if expected_hash and sha256_file(temporary).lower() != expected_hash:
-            raise RuntimeError("ตรวจสอบ checksum ของโมเดลไม่ผ่าน")
+        _verify_downloaded_sha256(temporary, expected_hash, "ตรวจสอบ checksum ของโมเดลไม่ผ่าน")
         jobs.commit(job, lambda: os.replace(temporary, destination), status="completed", progress=100)
     except Exception as error:
         safe_remove(temporary)
@@ -265,11 +315,11 @@ def download_gpu_worker(runtime, backend):
         if runtime.installed_gpu_runtime(backend):
             jobs.update(job, status="completed", progress=100, error=None)
             return
+        expected_hash = _require_expected_sha256(info, "GPU runtime")
         archive_path = os.path.join(os.path.dirname(version_root), f"{info['version']}.zip.tmp")
         _stream_download(jobs, job, info["url"], archive_path, 60)
-        expected_hash = str(info.get("sha256") or "").lower()
-        if expected_hash and sha256_file(archive_path).lower() != expected_hash:
-            raise RuntimeError("ตรวจสอบ checksum ของ GPU runtime ไม่ผ่าน")
+        check_cancelled(job)
+        _verify_downloaded_sha256(archive_path, expected_hash, "ตรวจสอบ checksum ของ GPU runtime ไม่ผ่าน")
         staging = tempfile.mkdtemp(prefix=".gpu-runtime-", dir=os.path.dirname(version_root))
         extract_runtime_archive(archive_path, backend, staging)
 

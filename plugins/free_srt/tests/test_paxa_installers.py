@@ -306,7 +306,7 @@ def test_paxa_engine_download_cancellation_cleans_up(make_app, monkeypatch):
     gate = threading.Event()
 
     monkeypatch.setenv("FREESRT_PAXA_RUNTIME_URL", "https://staging.example.test/paxa.zip")
-    monkeypatch.setenv("FREESRT_PAXA_RUNTIME_SHA256", "")
+    monkeypatch.setenv("FREESRT_PAXA_RUNTIME_SHA256", _sha256_bytes(zip_bytes))
     monkeypatch.setattr(
         installers_mod.requests,
         "get",
@@ -443,7 +443,7 @@ def test_archive_model_download_cancellation_cleans_up(make_app, monkeypatch):
     gate = threading.Event()
 
     monkeypatch.setenv("FREESRT_PAXA_MODEL_URL", "https://staging.example.test/model.zip")
-    monkeypatch.setenv("FREESRT_PAXA_MODEL_SHA256", "")
+    monkeypatch.setenv("FREESRT_PAXA_MODEL_SHA256", _sha256_bytes(model_zip))
     monkeypatch.setattr(
         installers_mod.requests,
         "get",
