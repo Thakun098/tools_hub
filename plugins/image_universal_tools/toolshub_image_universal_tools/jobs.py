@@ -17,6 +17,7 @@ from .validation import (
     validate_operation,
 )
 from .engine_service import EngineService
+from .runtime import RestartPreparedError
 
 
 TERMINAL_STATES = {"completed", "failed", "cancelled"}
@@ -64,7 +65,20 @@ class Job:
 
 
 class JobManager:
-    def __init__(self, upload_store, model_catalog, model_downloads, model_root, output_root, runtime_root, engine_runner):
+    def __init__(
+        self,
+        upload_store,
+        model_catalog,
+        model_downloads,
+        model_root,
+        output_root,
+        runtime_root,
+        engine_runner,
+        *,
+        hub_tasks=None,
+        process_group=None,
+        plugin_id="image_universal_tools",
+    ):
         self.upload_store = upload_store
         self.model_catalog = model_catalog
         self.model_downloads = model_downloads
@@ -72,7 +86,9 @@ class JobManager:
         self.output_root = os.path.abspath(output_root)
         self.runtime_root = os.path.abspath(runtime_root)
         self.engine_runner = engine_runner
-        self.engine_service = EngineService(engine_runner)
+        self.hub_tasks = hub_tasks
+        self.plugin_id = plugin_id
+        self.engine_service = EngineService(engine_runner, process_group=process_group)
         self._jobs = {}
         self._order = []
         self._queue = []
@@ -81,6 +97,43 @@ class JobManager:
         self._condition = threading.Condition(self._lock)
         self._worker_thread = None
         self._stopping = False
+        self._restart_prepared = False
+
+    def has_active_jobs(self):
+        with self._condition:
+            return any(job.status not in TERMINAL_STATES for job in self._jobs.values())
+
+    def close_admission(self):
+        with self._condition:
+            if any(job.status not in TERMINAL_STATES for job in self._jobs.values()):
+                return False
+            self._restart_prepared = True
+            return True
+
+    def reopen_admission(self):
+        with self._condition:
+            self._restart_prepared = False
+
+    def _report_hub_task(self, job, *, stage=None, status=None, progress=None, cancellable=True):
+        if self.hub_tasks is None:
+            return
+        task_status = status if status is not None else job.status
+        task_stage = stage if stage is not None else (job.operation if task_status == "running" else task_status)
+        task_progress = job.progress if progress is None else progress
+        is_terminal = task_status in TERMINAL_STATES
+        cancel_cb = None if (is_terminal or not cancellable) else (lambda jid=job.id: self.cancel(jid))
+        try:
+            self.hub_tasks.report(
+                self.plugin_id,
+                f"job:{job.id}",
+                title=job.upload.original_name,
+                stage=task_stage,
+                status=task_status,
+                progress=task_progress,
+                cancel_callback=cancel_cb,
+            )
+        except Exception:
+            pass
 
     def _start_worker_locked(self):
         if self._worker_thread and self._worker_thread.is_alive():
@@ -118,6 +171,9 @@ class JobManager:
             index += 1
 
     def submit_many(self, upload_ids, operation, settings):
+        with self._condition:
+            if self._restart_prepared:
+                raise RestartPreparedError("Tools Hub กำลังรีสตาร์ท ไม่สามารถรับงานใหม่ได้ในขณะนี้")
         operation = validate_operation(operation)
         if not isinstance(upload_ids, list) or not upload_ids or len(upload_ids) > 100:
             raise ValidationError("เลือกไฟล์ 1 ถึง 100 ไฟล์ต่อครั้ง")
@@ -147,6 +203,8 @@ class JobManager:
         reserved_paths = []
         try:
             with self._condition:
+                if self._restart_prepared:
+                    raise RestartPreparedError("Tools Hub กำลังรีสตาร์ท ไม่สามารถรับงานใหม่ได้ในขณะนี้")
                 for record in claimed:
                     output_path = self._reserve_output_locked(record.original_name, operation, normalized_settings)
                     reserved_paths.append(output_path)
@@ -163,6 +221,7 @@ class JobManager:
                     self._jobs[job.id] = job
                     self._order.append(job.id)
                     self._queue.append(job.id)
+                    self._report_hub_task(job, stage="queued", status="queued", progress=0)
                 self._condition.notify_all()
         except Exception:
             with self._condition:
@@ -205,6 +264,9 @@ class JobManager:
                     self._queue.remove(job_id)
                 self.upload_store.delete(job.upload)
                 self._release_output(job.output_path)
+                self._report_hub_task(job, stage="cancelled", status="cancelled", progress=0, cancellable=False)
+            else:
+                self._report_hub_task(job, stage="cancelling", status="cancelling", progress=job.progress)
             process = job.process
         if process is not None and process.poll() is None:
             process.terminate()
@@ -237,6 +299,7 @@ class JobManager:
                 if job.status == "cancelled":
                     continue
                 self._set(job, status="running", progress=15)
+                self._report_hub_task(job, stage=job.operation, status="running", progress=15)
             self._run_job(job)
 
     def _run_job(self, job):
@@ -259,22 +322,29 @@ class JobManager:
         try:
             with open(request_path, "x", encoding="utf-8") as target:
                 json.dump(request_payload, target, ensure_ascii=False)
+            def on_process(process):
+                self._set(job, process=process, progress=35)
+                self._report_hub_task(job, stage=job.operation, status="running", progress=35)
+
             response = self.engine_service.process_request(
                 request_path,
                 job.cancel_event,
-                lambda process: self._set(job, process=process, progress=35),
+                on_process,
             )
             if not response.get("ok") or not os.path.isfile(job.output_path):
                 raise RuntimeError(str(response.get("error") or "ไม่พบไฟล์ output"))
             self._set(job, status="completed", progress=100, error=None, process=None)
+            self._report_hub_task(job, stage="completed", status="completed", progress=100, cancellable=False)
         except InterruptedError as error:
             self._set(job, status="cancelled", progress=0, error=str(error), process=None)
+            self._report_hub_task(job, stage="cancelled", status="cancelled", progress=0, cancellable=False)
             try:
                 os.remove(job.output_path)
             except FileNotFoundError:
                 pass
         except Exception as error:
             self._set(job, status="failed", progress=0, error=str(error), process=None)
+            self._report_hub_task(job, stage="failed", status="failed", progress=0, cancellable=False)
             try:
                 os.remove(job.output_path)
             except FileNotFoundError:

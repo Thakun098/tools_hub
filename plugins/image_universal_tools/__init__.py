@@ -23,7 +23,12 @@ def register(plugin_dir, manifest, hub_paths):
         output_root=hub_paths.plugin_outputs(manifest["id"]),
         url_prefix=manifest["url_prefix"],
     )
-    runtime = create_runtime_context(runtime_config)
+    runtime = create_runtime_context(
+        runtime_config,
+        plugin_id=manifest["id"],
+        hub_tasks=getattr(hub_paths, "tasks", None),
+        process_group=getattr(hub_paths, "process_group", None),
+    )
     blueprint = Blueprint(
         "image_universal_tools_plugin",
         __name__,

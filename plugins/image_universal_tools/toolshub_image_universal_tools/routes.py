@@ -4,6 +4,7 @@ import os
 
 from flask import jsonify, render_template, request, send_file
 
+from .runtime import RestartPreparedError
 from .validation import ValidationError
 
 
@@ -96,6 +97,8 @@ def attach_routes(blueprint, runtime):
                 payload.get("operation"),
                 payload.get("settings", {}),
             )
+        except RestartPreparedError as error:
+            return _json_error(error, 409)
         except (ValidationError, OSError) as error:
             return _json_error(error)
         return jsonify(jobs=jobs), 201
@@ -129,6 +132,8 @@ def attach_routes(blueprint, runtime):
     def download_model(model_id):
         try:
             runtime.models.start(model_id)
+        except RestartPreparedError as error:
+            return _json_error(error, 409)
         except KeyError:
             return _json_error("ไม่พบโมเดล", 404)
         return jsonify(status="accepted"), 202

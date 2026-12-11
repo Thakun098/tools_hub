@@ -1,14 +1,19 @@
 import io
 import os
 from pathlib import Path
+import sys
 import tempfile
+import threading
 import time
 import unittest
+from unittest import mock
 import xml.etree.ElementTree as ET
 
 from PIL import Image
 
 from hub.app import HubPaths, PROJECT_ROOT, create_app
+
+LOCAL_HEADERS = {"Origin": "http://localhost", "X-Tools-Hub": "1"}
 
 
 def png_bytes(color=(40, 100, 220, 180)):
@@ -223,6 +228,135 @@ class PluginApiTest(unittest.TestCase):
         self.assertEqual(self.client.get("/image-tools/api/jobs").get_json()["jobs"], [])
         discarded = self.client.post("/image-tools/api/uploads/discard", json={"upload_ids": [upload_id]})
         self.assertEqual(discarded.get_json()["discarded"], 1)
+
+    def test_hub_registration_wires_tasks_and_process_group(self):
+        runtime = self.app.extensions["plugin_runtimes"]["image_universal_tools"]
+        self.assertIs(runtime.hub_tasks, self.app.extensions["hub_tasks"])
+        self.assertIs(runtime.process_group, self.app.extensions["hub_process_group"])
+        self.assertIs(runtime.jobs.engine_service.process_group, self.app.extensions["hub_process_group"])
+
+    def test_job_reports_to_hub_tasks_and_cancels_from_hub(self):
+        runtime = self.app.extensions["plugin_runtimes"]["image_universal_tools"]
+        started = threading.Event()
+        release = threading.Event()
+
+        def slow_process_request(request_path, cancel_event, on_process):
+            on_process(None)
+            started.set()
+            while not cancel_event.is_set() and not release.is_set():
+                cancel_event.wait(0.02)
+            if cancel_event.is_set():
+                raise InterruptedError("cancelled")
+            return {"ok": True}
+
+        with mock.patch.object(runtime.jobs.engine_service, "process_request", side_effect=slow_process_request):
+            upload_id = self._upload(png_bytes(), "slow.png")
+            created = self.client.post(
+                "/image-tools/api/jobs",
+                json={
+                    "upload_ids": [upload_id],
+                    "operation": "convert",
+                    "settings": {"format": "PNG", "quality": 90, "background": "transparent"},
+                },
+            )
+            self.assertEqual(created.status_code, 201)
+            job_id = created.get_json()["jobs"][0]["id"]
+            self.assertTrue(started.wait(timeout=3))
+
+            hub_tasks = self.client.get("/api/hub/tasks").get_json()["tasks"]
+            task = next((t for t in hub_tasks if t["plugin_id"] == "image_universal_tools"), None)
+            self.assertIsNotNone(task)
+            self.assertEqual(task["task_id"], f"job:{job_id}")
+            self.assertTrue(task["cancellable"])
+
+            self.assertFalse(runtime.prepare_restart())
+
+            cancel_resp = self.client.post(
+                f"/api/hub/tasks/image_universal_tools/{task['task_id']}/cancel",
+                headers=LOCAL_HEADERS,
+            )
+            self.assertEqual(cancel_resp.status_code, 200)
+            jobs = self._wait_jobs(1)
+            self.assertEqual(jobs[0]["status"], "cancelled")
+            self.assertEqual(self.client.get("/api/hub/tasks").get_json()["tasks"], [])
+
+    def test_prepare_restart_rejects_new_work_until_cancelled(self):
+        runtime = self.app.extensions["plugin_runtimes"]["image_universal_tools"]
+        upload_id = self._upload(png_bytes(), "idle.png")
+        self.assertTrue(runtime.prepare_restart())
+        try:
+            job_resp = self.client.post(
+                "/image-tools/api/jobs",
+                json={
+                    "upload_ids": [upload_id],
+                    "operation": "convert",
+                    "settings": {"format": "PNG", "quality": 90, "background": "transparent"},
+                },
+            )
+            self.assertEqual(job_resp.status_code, 409)
+            dl_resp = self.client.post("/image-tools/api/models/fast-u2netp/download")
+            self.assertEqual(dl_resp.status_code, 409)
+        finally:
+            runtime.cancel_restart()
+
+        resumed = self.client.post(
+            "/image-tools/api/jobs",
+            json={
+                "upload_ids": [upload_id],
+                "operation": "convert",
+                "settings": {"format": "PNG", "quality": 90, "background": "transparent"},
+            },
+        )
+        self.assertEqual(resumed.status_code, 201)
+        jobs = self._wait_jobs(1)
+        self.assertEqual(jobs[0]["status"], "completed")
+
+    def test_queued_job_blocks_prepare_restart_and_cancels_from_hub(self):
+        runtime = self.app.extensions["plugin_runtimes"]["image_universal_tools"]
+        started = threading.Event()
+        release = threading.Event()
+
+        def hold_first(request_path, cancel_event, on_process):
+            on_process(None)
+            started.set()
+            while not cancel_event.is_set() and not release.is_set():
+                cancel_event.wait(0.02)
+            if cancel_event.is_set():
+                raise InterruptedError("cancelled")
+            return {"ok": True}
+
+        with mock.patch.object(runtime.jobs.engine_service, "process_request", side_effect=hold_first):
+            try:
+                u1 = self._upload(png_bytes(), "one.png")
+                u2 = self._upload(png_bytes(), "two.png")
+                created = self.client.post(
+                    "/image-tools/api/jobs",
+                    json={
+                        "upload_ids": [u1, u2],
+                        "operation": "convert",
+                        "settings": {"format": "PNG", "quality": 90, "background": "transparent"},
+                    },
+                )
+                self.assertEqual(created.status_code, 201)
+                second_id = created.get_json()["jobs"][1]["id"]
+                self.assertTrue(started.wait(timeout=3))
+
+                # Second job is still queued, blocks prepare_restart(), and cancels cleanly via Hub
+                self.assertEqual(runtime.jobs.get(second_id).status, "queued")
+                self.assertFalse(runtime.prepare_restart())
+                cancel_second = self.client.post(
+                    f"/api/hub/tasks/image_universal_tools/job:{second_id}/cancel",
+                    headers=LOCAL_HEADERS,
+                )
+                self.assertEqual(cancel_second.status_code, 200)
+                self.assertEqual(runtime.jobs.get(second_id).status, "cancelled")
+
+                hub_tasks = self.client.get("/api/hub/tasks").get_json()["tasks"]
+                self.assertEqual(len(hub_tasks), 1)
+            finally:
+                release.set()
+                self.client.post("/image-tools/api/jobs/cancel-all")
+                self._wait_jobs(2)
 
 
 if __name__ == "__main__":

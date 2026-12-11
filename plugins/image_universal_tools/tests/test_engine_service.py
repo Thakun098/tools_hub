@@ -1,3 +1,4 @@
+import importlib
 import os
 from pathlib import Path
 import sys
@@ -11,6 +12,15 @@ if str(PLUGIN_ROOT) not in sys.path:
     sys.path.insert(0, str(PLUGIN_ROOT))
 
 from toolshub_image_universal_tools.engine_service import EngineService
+
+
+class FakeProcessGroup:
+    def __init__(self):
+        self.assigned = []
+
+    def assign_process(self, process):
+        self.assigned.append(process)
+        return True
 
 
 class FakeRunner:
@@ -44,6 +54,21 @@ class EngineServiceTest(unittest.TestCase):
         finally:
             timer.cancel()
             service.stop()
+
+    def test_engine_process_assigned_to_hub_process_group(self):
+        group = FakeProcessGroup()
+        service = EngineService(FakeRunner(), process_group=group)
+        try:
+            response = service.process_request("fast-request.json", threading.Event(), lambda _process: None)
+            self.assertTrue(response["ok"])
+            self.assertEqual(len(group.assigned), 1)
+            self.assertIsNotNone(group.assigned[0].pid)
+        finally:
+            service.stop()
+
+    def test_duplicate_windows_job_module_removed(self):
+        with self.assertRaises(ModuleNotFoundError):
+            importlib.import_module("toolshub_image_universal_tools.windows_job")
 
 
 if __name__ == "__main__":

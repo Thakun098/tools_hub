@@ -4,17 +4,61 @@ import hashlib
 import os
 import ssl
 import threading
+import time
 import urllib.request
+
+from .runtime import RestartPreparedError
 
 
 class ModelDownloadManager:
-    def __init__(self, catalog, model_root):
+    def __init__(self, catalog, model_root, *, hub_tasks=None, plugin_id="image_universal_tools"):
         self.catalog = catalog
         self.model_root = os.path.abspath(model_root)
+        self.hub_tasks = hub_tasks
+        self.plugin_id = plugin_id
         self._states = {}
         self._cancel_events = {}
         self._verification_cache = {}
+        self._restart_prepared = False
         self._lock = threading.RLock()
+
+    def has_active_downloads(self):
+        with self._lock:
+            return bool(self._cancel_events) or any(
+                state.get("status") in {"downloading", "cancelling"}
+                for state in self._states.values()
+            )
+
+    def close_admission(self):
+        with self._lock:
+            if self.has_active_downloads():
+                return False
+            self._restart_prepared = True
+            return True
+
+    def reopen_admission(self):
+        with self._lock:
+            self._restart_prepared = False
+
+    def _report_hub_task(self, model, *, stage, status, progress, cancellable=True):
+        if self.hub_tasks is None:
+            return
+        model_id = model["id"]
+        title = f"Download {model.get('tier') or model_id} ({model['file_name']})"
+        is_terminal = status in {"completed", "failed", "cancelled"}
+        cancel_cb = None if (is_terminal or not cancellable) else (lambda mid=model_id: self.cancel(mid))
+        try:
+            self.hub_tasks.report(
+                self.plugin_id,
+                f"model:{model_id}",
+                title=title,
+                stage=stage,
+                status=status,
+                progress=progress,
+                cancel_callback=cancel_cb,
+            )
+        except Exception:
+            pass
 
     @staticmethod
     def _checksum_parts(value):
@@ -82,9 +126,17 @@ class ModelDownloadManager:
 
     def start(self, model_id):
         model = self.catalog.get(model_id)
+        with self._lock:
+            if self._restart_prepared:
+                raise RestartPreparedError("Tools Hub กำลังรีสตาร์ท ไม่สามารถดาวน์โหลดโมเดลได้ในขณะนี้")
+            state = self._states.get(model_id)
+            if state and state.get("status") == "downloading":
+                return
         if self._installed(model):
             return
         with self._lock:
+            if self._restart_prepared:
+                raise RestartPreparedError("Tools Hub กำลังรีสตาร์ท ไม่สามารถดาวน์โหลดโมเดลได้ในขณะนี้")
             state = self._states.get(model_id)
             if state and state.get("status") == "downloading":
                 return
@@ -95,6 +147,7 @@ class ModelDownloadManager:
                 "downloaded_bytes": 0,
                 "error": None,
             }
+            self._report_hub_task(model, stage="downloading", status="running", progress=0.0)
         thread = threading.Thread(
             target=self._download,
             args=(model, cancel_event),
@@ -104,11 +157,16 @@ class ModelDownloadManager:
         thread.start()
 
     def cancel(self, model_id):
-        self.catalog.get(model_id)
+        model = self.catalog.get(model_id)
         with self._lock:
             event = self._cancel_events.get(model_id)
-        if event is not None:
-            event.set()
+            state = self._states.get(model_id)
+            downloaded = state.get("downloaded_bytes", 0) if state else 0
+            if event is not None:
+                event.set()
+                total_bytes = int(model["size_bytes"])
+                progress = (downloaded / total_bytes * 100.0) if total_bytes > 0 else 0.0
+                self._report_hub_task(model, stage="cancelling", status="cancelling", progress=progress)
 
     def verify(self, model_id):
         model = self.catalog.get(model_id)
@@ -124,8 +182,14 @@ class ModelDownloadManager:
         part_path = final_path + ".part"
         algorithm, expected = self._checksum_parts(model["checksum"])
         digest = hashlib.new(algorithm)
+        total_bytes = int(model["size_bytes"])
         downloaded = 0
+        progress = 0.0
+        last_reported_progress = -1.0
+        last_report_time = 0.0
         try:
+            if cancel_event.is_set():
+                raise InterruptedError("ยกเลิกการดาวน์โหลดแล้ว")
             os.makedirs(self.model_root, exist_ok=True)
             request = urllib.request.Request(
                 model["url"],
@@ -137,15 +201,27 @@ class ModelDownloadManager:
                         if cancel_event.is_set():
                             raise InterruptedError("ยกเลิกการดาวน์โหลดแล้ว")
                         chunk = response.read(1024 * 1024)
+                        if cancel_event.is_set():
+                            raise InterruptedError("ยกเลิกการดาวน์โหลดแล้ว")
                         if not chunk:
                             break
                         target.write(chunk)
                         digest.update(chunk)
                         downloaded += len(chunk)
-                        if downloaded > int(model["size_bytes"]):
+                        if downloaded > total_bytes:
                             raise ValueError("ขนาดไฟล์โมเดลเกิน catalog")
                         self._set_state(model_id, downloaded_bytes=downloaded)
-            if downloaded != int(model["size_bytes"]):
+                        progress = (downloaded / total_bytes * 100.0) if total_bytes > 0 else 0.0
+                        now = time.monotonic()
+                        if (
+                            progress - last_reported_progress >= 1.0
+                            or now - last_report_time >= 0.25
+                            or downloaded == total_bytes
+                        ):
+                            self._report_hub_task(model, stage="downloading", status="running", progress=progress)
+                            last_reported_progress = progress
+                            last_report_time = now
+            if downloaded != total_bytes:
                 raise ValueError("ขนาดไฟล์โมเดลไม่ตรงกับ catalog")
             if digest.hexdigest().lower() != expected:
                 raise ValueError("checksum ของโมเดลไม่ถูกต้อง")
@@ -153,11 +229,19 @@ class ModelDownloadManager:
             fingerprint = self._fingerprint(final_path)
             with self._lock:
                 self._verification_cache[model_id] = (fingerprint, True)
-            self._set_state(model_id, status="completed", downloaded_bytes=downloaded, error=None)
+                self._cancel_events.pop(model_id, None)
+                self._set_state(model_id, status="completed", downloaded_bytes=downloaded, error=None)
+                self._report_hub_task(model, stage="completed", status="completed", progress=100.0, cancellable=False)
         except InterruptedError as error:
-            self._set_state(model_id, status="cancelled", error=str(error))
+            with self._lock:
+                self._cancel_events.pop(model_id, None)
+                self._set_state(model_id, status="cancelled", error=str(error))
+                self._report_hub_task(model, stage="cancelled", status="cancelled", progress=progress, cancellable=False)
         except Exception as error:
-            self._set_state(model_id, status="failed", error=str(error))
+            with self._lock:
+                self._cancel_events.pop(model_id, None)
+                self._set_state(model_id, status="failed", error=str(error))
+                self._report_hub_task(model, stage="failed", status="failed", progress=progress, cancellable=False)
         finally:
             try:
                 os.remove(part_path)

@@ -7,6 +7,10 @@ import shlex
 import sys
 
 
+class RestartPreparedError(RuntimeError):
+    """Raised when new work is submitted after restart preparation closed admission."""
+
+
 @dataclass(frozen=True)
 class RuntimeConfig:
     resource_root: str

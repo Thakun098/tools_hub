@@ -1,26 +1,56 @@
+import io
 import os
+import sys
 import tempfile
 import threading
+import time
 import unittest
+from unittest import mock
 import urllib.request
 
 from hub import launcher
 from hub.app import HubPaths, PROJECT_ROOT, create_app
+from hub.tests.test_plugin_install import LOCAL_HEADERS
+
+
+_TINY_PNG = (
+    b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01"
+    b"\x08\x06\x00\x00\x00\x1f\x15c4\x00\x00\x00\rIDATx\x9cc```\x00\x00"
+    b"\x00\x05\x00\x01\r\n-\xb4\x00\x00\x00\x00IEND\xaeB`\x82"
+)
+
+
+class _SpyProcessGroup:
+    def __init__(self):
+        self.assigned = []
+
+    def assign_process(self, process):
+        self.assigned.append(process)
+        return True
+
+    def close(self):
+        pass
 
 
 class HubIntegrationTest(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
+        self.process_group = _SpyProcessGroup()
         paths = HubPaths(
             resource_root=PROJECT_ROOT,
             runtime_root=self.temp.name,
             bundled_plugins=os.path.join(PROJECT_ROOT, "plugins"),
             external_plugins=os.path.join(self.temp.name, "external_plugins"),
+            process_group=self.process_group,
         )
         self.app = create_app({"TESTING": True, "HUB_PATHS": paths})
         self.client = self.app.test_client()
 
     def tearDown(self):
+        runtime = self.app.extensions.get("plugin_runtimes", {}).get("image_universal_tools")
+        if runtime:
+            runtime.jobs.shutdown()
+            runtime.uploads.close()
         self.temp.cleanup()
 
     def test_dashboard_manifest_health_and_prefixed_assets(self):
@@ -239,6 +269,211 @@ class HubIntegrationTest(unittest.TestCase):
                 except Exception:
                     pass
             launcher.stop_server()
+
+    def _write_fake_image_engine(self, gate_file):
+        script_path = os.path.join(self.temp.name, "fake_image_engine.py")
+        with open(script_path, "w", encoding="utf-8") as handle:
+            handle.write(
+                "import json, os, sys, time\n"
+                f"GATE = {gate_file!r}\n"
+                "for line in sys.stdin:\n"
+                "    req_path = line.strip()\n"
+                "    if not req_path:\n"
+                "        continue\n"
+                "    with open(req_path, 'r', encoding='utf-8') as f:\n"
+                "        req = json.load(f)\n"
+                "    while os.path.exists(GATE):\n"
+                "        time.sleep(0.02)\n"
+                "    with open(req['output_path'], 'wb') as out:\n"
+                "        out.write(b'PNG_OUT')\n"
+                "    print(json.dumps({'ok': True}), flush=True)\n"
+            )
+        return script_path
+
+    def _upload_image(self, filename="sample.png"):
+        resp = self.client.post(
+            "/image-tools/api/uploads",
+            data={"files": (io.BytesIO(_TINY_PNG), filename)},
+            content_type="multipart/form-data",
+        )
+        self.assertEqual(resp.status_code, 201, resp.get_data(as_text=True))
+        return resp.get_json()["uploads"][0]["id"]
+
+    def test_image_tools_process_group_tasks_and_lifecycle_guards(self):
+        runtime = self.app.extensions["plugin_runtimes"]["image_universal_tools"]
+        free_srt_runtime = self.app.extensions["plugin_runtimes"]["free_srt"]
+        self.assertIs(runtime.hub_tasks, self.app.extensions["hub_tasks"])
+        self.assertIs(runtime.process_group, self.process_group)
+
+        gate_file = os.path.join(self.temp.name, "hold.gate")
+        with open(gate_file, "w", encoding="utf-8") as handle:
+            handle.write("hold")
+        script_path = self._write_fake_image_engine(gate_file)
+
+        restart_calls = []
+        shutdown_calls = []
+        self.app.config["HUB_RESTART"] = lambda: restart_calls.append(True)
+        self.app.config["HUB_SHUTDOWN"] = lambda: shutdown_calls.append(True)
+
+        # Create an old output file for image_universal_tools and another plugin to verify cleanup behavior
+        paths = self.app.extensions["hub_paths"]
+        old_img_out = os.path.join(paths.plugin_outputs("image_universal_tools"), "old.png")
+        old_srt_out = os.path.join(paths.plugin_outputs("free_srt"), "old.srt")
+        for path in (old_img_out, old_srt_out):
+            with open(path, "wb") as handle:
+                handle.write(b"stale")
+            old_ts = time.time() - 48 * 3600
+            os.utime(path, (old_ts, old_ts))
+
+        with mock.patch.object(runtime.jobs.engine_runner, "service_process_args", return_value=[sys.executable, script_path]):
+            upload_id = self._upload_image("busy.png")
+            created = self.client.post(
+                "/image-tools/api/jobs",
+                json={"upload_ids": [upload_id], "operation": "convert", "settings": {"format": "PNG", "quality": 90, "background": "transparent"}},
+            )
+            self.assertEqual(created.status_code, 201)
+            job_id = created.get_json()["jobs"][0]["id"]
+
+            deadline = time.monotonic() + 5
+            while time.monotonic() < deadline and not self.process_group.assigned:
+                time.sleep(0.02)
+            self.assertTrue(self.process_group.assigned, "persistent engine process was not assigned to Hub process_group")
+
+            tasks = self.client.get("/api/hub/tasks").get_json()["tasks"]
+            img_task = next((t for t in tasks if t["plugin_id"] == "image_universal_tools"), None)
+            self.assertIsNotNone(img_task)
+            self.assertEqual(img_task["task_id"], f"job:{job_id}")
+            self.assertTrue(img_task["cancellable"])
+
+            # Non-forced restart/shutdown and uninstall are refused while active, and other plugins reopen
+            self.assertEqual(self.client.post("/api/hub/restart", headers=LOCAL_HEADERS).status_code, 409)
+            self.assertEqual(self.client.post("/api/hub/shutdown", headers=LOCAL_HEADERS).status_code, 409)
+            self.assertFalse(free_srt_runtime.jobs.admission_closed)
+            self.assertEqual(self.client.delete("/api/hub/plugins/image_universal_tools", headers=LOCAL_HEADERS).status_code, 409)
+            self.assertEqual(restart_calls, [])
+            self.assertEqual(shutdown_calls, [])
+
+            # Storage cleanup skips image_universal_tools while active
+            cleanup = self.client.post(
+                "/api/hub/storage/cleanup",
+                json={"categories": ["outputs"], "max_age_hours": 24},
+                headers=LOCAL_HEADERS,
+            )
+            self.assertEqual(cleanup.status_code, 200)
+            self.assertIn("image_universal_tools", cleanup.get_json()["skipped_plugins"])
+            self.assertTrue(os.path.exists(old_img_out))
+            self.assertFalse(os.path.exists(old_srt_out))
+
+            # Cancel via Hub task endpoint
+            cancel_resp = self.client.post(
+                f"/api/hub/tasks/image_universal_tools/{img_task['task_id']}/cancel",
+                headers=LOCAL_HEADERS,
+            )
+            self.assertEqual(cancel_resp.status_code, 200)
+
+            deadline = time.monotonic() + 5
+            while time.monotonic() < deadline:
+                jobs = self.client.get("/image-tools/api/jobs").get_json()["jobs"]
+                if jobs[0]["status"] == "cancelled":
+                    break
+                time.sleep(0.02)
+            self.assertEqual(self.client.get("/image-tools/api/jobs").get_json()["jobs"][0]["status"], "cancelled")
+            self.assertEqual(self.client.get("/api/hub/tasks").get_json()["tasks"], [])
+
+        # Once idle, storage cleanup cleans image_universal_tools and restart succeeds
+        cleanup_idle = self.client.post(
+            "/api/hub/storage/cleanup",
+            json={"categories": ["outputs"], "max_age_hours": 24},
+            headers=LOCAL_HEADERS,
+        )
+        self.assertEqual(cleanup_idle.status_code, 200)
+        self.assertEqual(cleanup_idle.get_json()["skipped_plugins"], [])
+        self.assertFalse(os.path.exists(old_img_out))
+
+        # Once idle, uninstall passes active-task check (returns 400 bundled instead of 409 busy) and restart succeeds
+        uninstall_idle = self.client.delete("/api/hub/plugins/image_universal_tools", headers=LOCAL_HEADERS)
+        self.assertEqual(uninstall_idle.status_code, 400)
+
+        restart_ok = self.client.post("/api/hub/restart", headers=LOCAL_HEADERS)
+        self.assertEqual(restart_ok.status_code, 200)
+        self.assertEqual(restart_calls, [True])
+
+    def test_image_tools_model_download_blocks_lifecycle_and_cancels_from_hub(self):
+        runtime = self.app.extensions["plugin_runtimes"]["image_universal_tools"]
+        started = threading.Event()
+        release = threading.Event()
+
+        class SlowResponse:
+            def __init__(self):
+                self._chunks = [b"chunk-1", b"chunk-2", b""]
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+            def read(self, _size=-1):
+                chunk = self._chunks.pop(0)
+                if len(self._chunks) == 2:
+                    started.set()
+                    release.wait(timeout=5)
+                return chunk
+
+        restart_calls = []
+        shutdown_calls = []
+        self.app.config["HUB_RESTART"] = lambda: restart_calls.append(True)
+        self.app.config["HUB_SHUTDOWN"] = lambda: shutdown_calls.append(True)
+
+        with mock.patch("toolshub_image_universal_tools.model_downloads.urllib.request.urlopen", return_value=SlowResponse()):
+            try:
+                resp = self.client.post("/image-tools/api/models/fast-u2netp/download")
+                self.assertEqual(resp.status_code, 202)
+                self.assertTrue(started.wait(timeout=3))
+
+                tasks = self.client.get("/api/hub/tasks").get_json()["tasks"]
+                dl_task = next((t for t in tasks if t["plugin_id"] == "image_universal_tools"), None)
+                self.assertIsNotNone(dl_task)
+                self.assertEqual(dl_task["task_id"], "model:fast-u2netp")
+                self.assertTrue(dl_task["cancellable"])
+
+                self.assertEqual(self.client.post("/api/hub/restart", headers=LOCAL_HEADERS).status_code, 409)
+                self.assertEqual(self.client.post("/api/hub/shutdown", headers=LOCAL_HEADERS).status_code, 409)
+                self.assertEqual(self.client.delete("/api/hub/plugins/image_universal_tools", headers=LOCAL_HEADERS).status_code, 409)
+                self.assertEqual(restart_calls, [])
+                self.assertEqual(shutdown_calls, [])
+
+                cancel_resp = self.client.post(
+                    f"/api/hub/tasks/image_universal_tools/{dl_task['task_id']}/cancel",
+                    headers=LOCAL_HEADERS,
+                )
+                self.assertEqual(cancel_resp.status_code, 200)
+            finally:
+                release.set()
+
+            deadline = time.monotonic() + 5
+            while time.monotonic() < deadline:
+                models = self.client.get("/image-tools/api/models").get_json()["models"]
+                m = next(item for item in models if item["id"] == "fast-u2netp")
+                if m["download_status"] != "downloading":
+                    break
+                time.sleep(0.02)
+            models = self.client.get("/image-tools/api/models").get_json()["models"]
+            m = next(item for item in models if item["id"] == "fast-u2netp")
+            self.assertEqual(m["download_status"], "cancelled")
+            self.assertEqual(self.client.get("/api/hub/tasks").get_json()["tasks"], [])
+
+        # When another plugin refuses restart, image_universal_tools reopens via cancel_restart()
+        free_srt_runtime = self.app.extensions["plugin_runtimes"]["free_srt"]
+        with mock.patch.object(free_srt_runtime, "prepare_restart", return_value=False):
+            self.assertEqual(self.client.post("/api/hub/restart", headers=LOCAL_HEADERS).status_code, 409)
+        upload_id = self._upload_image("after-cancel-restart.png")
+        with mock.patch.object(runtime.jobs.engine_service, "process_request", return_value={"ok": True}):
+            resumed = self.client.post(
+                "/image-tools/api/jobs",
+                json={"upload_ids": [upload_id], "operation": "convert", "settings": {"format": "PNG", "quality": 90, "background": "transparent"}},
+            )
+            self.assertEqual(resumed.status_code, 201)
 
 
 if __name__ == "__main__":

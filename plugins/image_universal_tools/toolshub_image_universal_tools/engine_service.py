@@ -6,16 +6,14 @@ import queue
 import subprocess
 import threading
 
-from .windows_job import KillOnCloseJob
-
 
 class EngineService:
-    def __init__(self, runner):
+    def __init__(self, runner, process_group=None):
         self.runner = runner
+        self.process_group = process_group
         self._process = None
         self._responses = None
         self._threads = ()
-        self._kill_job = None
         self._stderr = deque(maxlen=20)
         self._lock = threading.RLock()
         self._request_lock = threading.Lock()
@@ -54,7 +52,9 @@ class EngineService:
             responses = queue.Queue()
             self._process = process
             self._responses = responses
-            self._kill_job = KillOnCloseJob(process)
+            assign = getattr(self.process_group, "assign_process", None)
+            if callable(assign):
+                assign(process)
             self._stderr.clear()
             stdout_thread = threading.Thread(
                 target=self._drain_stdout,
@@ -109,11 +109,9 @@ class EngineService:
         with self._lock:
             process = self._process
             threads = self._threads
-            kill_job = self._kill_job
             self._process = None
             self._responses = None
             self._threads = ()
-            self._kill_job = None
         if process is None:
             return
         if process.stdin is not None:
@@ -130,5 +128,3 @@ class EngineService:
         for stream in (process.stdout, process.stderr):
             if stream is not None:
                 stream.close()
-        if kill_job is not None:
-            kill_job.close()
