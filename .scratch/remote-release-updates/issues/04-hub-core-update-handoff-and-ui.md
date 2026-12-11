@@ -1,0 +1,15 @@
+# 04: Hub core remote update staging, handoff, UI, and startup recovery
+
+**What to build:** Wire end-to-end one-click Hub core self-updates from the Hub UI through download, verification, safe staging, detached updater handoff, graceful shutdown, and next-boot recovery. Clicking Update Hub calls `POST /api/hub/updates/core`, which enforces Trusted Local Request protection, blocks on any Active Task, refuses non-frozen source runs with a clear message, streams the allowlisted Hub core ZIP, verifies its SHA-256 digest fail-closed, validates safe archive contents (requiring `ToolsHub.exe` and `_internal/` and rejecting symlinks, path traversal, oversized archives, or any bundled user data folders), unpacks to a staging directory beside the executable, spawns the detached Windows updater outside the Hub's Win32 Job Object, and triggers graceful Hub shutdown. The UI shows download/staging progress and a reconnecting banner while the Hub restarts on the same port. On next healthy startup, the Hub cleans up leftover staging and backup folders and surfaces any rollback or update diagnostics recorded by the updater.
+
+**Blocked by:** 01: Hub version reporting, release catalog check, and startup update badge; 03: Detached Windows Hub core self-replace updater with rollback
+
+**Status:** resolved
+
+- [x] `POST /api/hub/updates/core` requires a Trusted Local Request (ADR 0001), returns `409 Conflict` if any Active Task is running or another update is in progress, and returns a clear refusal when running from source (non-frozen mode).
+- [x] Core archive download enforces HTTPS and the `Thakun098/tools_hub` GitHub Releases URL allowlist and fails closed on missing, malformed, or mismatched SHA-256 digests (ADR 0002).
+- [x] Core archive staging enforces unpacked byte and entry-count caps, rejects symlinks, path traversal, and Windows reserved filenames, verifies `ToolsHub.exe` and `_internal/` are present, and rejects archives containing user data directories (`plugins/`, `data/`, `models/`, `runtimes/`, `uploads/`, `outputs/`).
+- [x] Hub copies the updater script into staging, spawns it detached (`CREATE_NEW_PROCESS_GROUP` and `DETACHED_PROCESS`, hidden window) outside the Hub's Win32 Job Object so Hub shutdown never kills the updater, and initiates graceful Hub shutdown.
+- [x] On healthy startup, Hub detects any update result record, exposes success/rollback diagnostics via `/api/hub/updates/status`, and cleans up completed staging and backup directories safely.
+- [x] Hub UI renders the Hub Core card with an Update Hub button (disabled with explanation when an Active Task is active or running from source), displays download/staging progress and a reconnecting banner during restart, and shows a clear notice if the previous update rolled back.
+- [x] HTTP API tests using an injected handoff callback and local loopback test server verify core download, fail-closed SHA-256 verification, archive layout validation, non-frozen refusal, Active Task blocking, handoff invocation in simulated frozen mode, and startup cleanup/status reporting.
