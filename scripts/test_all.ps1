@@ -9,8 +9,16 @@ $failed = @()
 function Invoke-Suite($name, $directory, [scriptblock]$command) {
     Write-Host "== $name" -ForegroundColor Cyan
     Push-Location $directory
-    try { & $command } finally { Pop-Location }
-    if ($LASTEXITCODE -ne 0) { $script:failed += $name }
+    try {
+        $global:LASTEXITCODE = 0
+        & $command
+        if (-not $? -or $LASTEXITCODE -ne 0) { $script:failed += $name }
+    } catch {
+        Write-Host $_ -ForegroundColor Red
+        $script:failed += $name
+    } finally {
+        Pop-Location
+    }
 }
 
 Invoke-Suite 'hub' $root { & $srtPython -m pytest hub/tests -q -p no:cacheprovider }

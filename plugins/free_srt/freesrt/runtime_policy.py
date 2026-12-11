@@ -194,7 +194,10 @@ def extract_runtime_archive(archive_path, backend, destination):
                 max_unpacked_bytes=MAX_UNPACKED_BYTES,
             )
             selected = select_runtime_members([info.filename for info in infos], backend)
-            info_by_name = {info.filename.replace("\\", "/"): info for info in infos}
+            info_by_name = {
+                str(PurePosixPath(info.filename.replace("\\", "/"))): info
+                for info in infos
+            }
             total_written = 0
             for member, leaf in selected:
                 info = info_by_name.get(member)

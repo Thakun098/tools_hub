@@ -399,6 +399,16 @@ def create_app(config=None):
         once = request.args.get("once") == "1"
 
         def generate():
+            if once:
+                with lifecycle_lock:
+                    restart_required = lifecycle_state["restart_required"]
+                snapshot = {
+                    "type": "snapshot",
+                    "tasks": task_registry.list_active(),
+                    "restart_required": restart_required,
+                }
+                yield f"event: snapshot\ndata: {json.dumps(snapshot)}\n\n"
+                return
             subscriber = task_registry.subscribe()
             try:
                 with lifecycle_lock:
@@ -409,8 +419,6 @@ def create_app(config=None):
                     "restart_required": restart_required,
                 }
                 yield f"event: snapshot\ndata: {json.dumps(snapshot)}\n\n"
-                if once:
-                    return
                 while True:
                     try:
                         event = subscriber.get(timeout=15.0)

@@ -110,6 +110,8 @@ def cleanup_storage(
         if not isinstance(plugin_id, str) or not PLUGIN_ID_RE.fullmatch(plugin_id):
             raise ValueError("Invalid plugin_id")
 
+    if isinstance(max_age_hours, bool):
+        raise ValueError("max_age_hours must be a number")
     try:
         max_age_hours = float(max_age_hours)
     except (TypeError, ValueError) as error:
